@@ -3,7 +3,7 @@
   "identifier": "io.github.x1whey.aninami.source",
   "subtitle": "Аниме-каталог (Aninami)",
   "description": "Aninami — нативный клиент каталога аниме для iPhone со встроенным плеером.",
-  "website": "https://github.com/X1whey/anixart",
+  "website": "https://github.com/X1whey/aninami",
   "tintColor": "#F04E5C",
   "apps": [
     {
@@ -15,6 +15,13 @@
       "tintColor": "#F04E5C",
       "category": "entertainment",
       "versions": [
+        {
+          "version": "1.0.32",
+          "date": "2026-12-31T20:03:37Z",
+          "localizedDescription": "Сборка 32 от 2026-12-31",
+          "downloadURL": "https://github.com/X1whey/aninami/releases/latest/download/Aninami.ipa",
+          "size": 587514
+        },
         {
           "version": "1.0.28",
           "date": "2026-12-31T19:47:35Z",
