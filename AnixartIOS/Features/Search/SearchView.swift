@@ -1,10 +1,11 @@
 import SwiftUI
 
 struct SearchView: View {
-    /// Закрывает поиск и возвращает на главную (кнопка поиска в панели).
-    var onClose: (() -> Void)? = nil
+    /// Строка запроса. На iOS 26 приходит из системного поля вкладки поиска.
+    @Binding var query: String
+    /// Своё поле ввода: нужно только на старых iOS, где нет вкладки поиска.
+    var showsField: Bool = true
     @EnvironmentObject private var settings: SettingsStore
-    @State private var query = ""
     @State private var releases: [Release] = []
     @State private var isLoading = false
     @State private var errorText: String?
@@ -16,7 +17,9 @@ struct SearchView: View {
         ZStack {
             ThemeBackground()
             VStack(spacing: 0) {
-                searchField
+                if showsField {
+                    searchField
+                }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         if let errorText {
@@ -38,20 +41,10 @@ struct SearchView: View {
                 .scrollIndicators(.hidden)
             }
         }
-        .navigationTitle("Поиск")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationTitle(showsField ? "Поиск" : "")
+        .navigationBarTitleDisplayMode(showsField ? .large : .inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                if let onClose {
-                    Button(action: onClose) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-                    .accessibilityLabel("Назад")
-                }
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 ProfileAvatarButton()
             }
