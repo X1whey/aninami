@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct SearchView: View {
+    /// Закрывает поиск и возвращает на главную (кнопка поиска в панели).
+    var onClose: (() -> Void)? = nil
     @EnvironmentObject private var settings: SettingsStore
     @State private var query = ""
     @State private var releases: [Release] = []
@@ -39,6 +41,22 @@ struct SearchView: View {
         .navigationTitle("Поиск")
         .navigationBarTitleDisplayMode(.large)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if let onClose {
+                    Button(action: onClose) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityLabel("Назад")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                ProfileAvatarButton()
+            }
+        }
         .onChange(of: query) { _, _ in
             searchTask?.cancel()
             searchTask = Task {
@@ -46,9 +64,6 @@ struct SearchView: View {
                 if Task.isCancelled { return }
                 performSearch()
             }
-        }
-        .navigationDestination(for: Release.self) { release in
-            ReleaseDetailView(initial: release)
         }
     }
 

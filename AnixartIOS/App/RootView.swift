@@ -1,34 +1,150 @@
 import SwiftUI
 
+/// Корень приложения: нижняя панель как в Anixart —
+/// Главная, Обзор, Закладки, Лента и плавающая кнопка поиска.
+/// Профиль открывается аватаром в правом верхнем углу шапки.
 struct RootView: View {
+    @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var selection: AppTab = .home
+
+    enum AppTab: Hashable {
+        case home, discover, bookmarks, feed, search
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            TabView(selection: $selection) {
+                NavigationStack {
+                    HomeView().appDestinations()
+                }
+                .tabItem { Label("Главная", systemImage: "house.fill") }
+                .tag(AppTab.home)
+
+                NavigationStack {
+                    DiscoverView().appDestinations()
+                }
+                .tabItem { Label("Обзор", systemImage: "square.grid.2x2.fill") }
+                .tag(AppTab.discover)
+
+                NavigationStack {
+                    BookmarksView().appDestinations()
+                }
+                .tabItem { Label("Закладки", systemImage: "bookmark.fill") }
+                .tag(AppTab.bookmarks)
+
+                NavigationStack {
+                    FeedView().appDestinations()
+                }
+                .tabItem { Label("Лента", systemImage: "newspaper.fill") }
+                .tag(AppTab.feed)
+
+                NavigationStack {
+                    SearchView(onClose: {
+                        withAnimation(.snappy) { selection = .home }
+                    })
+                    .appDestinations()
+                }
+                .tabItem { Label("Поиск", systemImage: "magnifyingglass") }
+                .tag(AppTab.search)
+            }
+            .tint(settings.theme.accent)
+
+            if selection != .search {
+                searchButton
+            }
+        }
+        .sensoryFeedback(.selection, trigger: selection)
+    }
+
+    private var searchButton: some View {
+        Button {
+            withAnimation(.snappy) { selection = .search }
+        } label: {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 56, height: 56)
+                .glassSurface(cornerRadius: 28, tint: settings.theme.accent.opacity(0.35), interactive: true)
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 18)
+        .padding(.bottom, 94)
+        .transition(.scale.combined(with: .opacity))
+        .accessibilityLabel("Поиск")
+    }
+}
+
+// MARK: - Навигация по релизам и коллекциям
+
+extension View {
+    func appDestinations() -> some View {
+        self
+            .navigationDestination(for: Release.self) { release in
+                ReleaseDetailView(initial: release)
+            }
+            .navigationDestination(for: AniCollection.self) { collection in
+                CollectionDetailView(collection: collection)
+            }
+    }
+}
+
+// MARK: - Кнопки шапки
+
+/// Аватар профиля в правом верхнем углу: открывает профиль (вход, регистрация, настройки аккаунта).
+struct ProfileAvatarButton: View {
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
-        TabView {
-            NavigationStack {
-                HomeView()
+        NavigationLink {
+            ProfileView()
+        } label: {
+            Group {
+                if let url = session.profile?.avatarProxiedURL {
+                    AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.2))) { phase in
+                        if case .success(let image) = phase {
+                            image.resizable().scaledToFill()
+                        } else {
+                            placeholder
+                        }
+                    }
+                } else {
+                    placeholder
+                }
             }
-            .tabItem { Label("Главная", systemImage: "sparkles") }
-
-            NavigationStack {
-                SearchView()
-            }
-            .tabItem { Label("Поиск", systemImage: "magnifyingglass") }
-
-            NavigationStack {
-                LibraryView()
-            }
-            .tabItem { Label("Библиотека", systemImage: "bookmark.fill") }
-
-            NavigationStack {
-                ProfileView()
-            }
-            .tabItem { Label("Профиль", systemImage: "person.fill") }
+            .frame(width: 34, height: 34)
+            .clipShape(Circle())
+            .overlay(Circle().strokeBorder(settings.theme.accent.opacity(0.85), lineWidth: 1.5))
         }
-        .tint(settings.theme.accent)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Профиль")
+    }
+
+    private var placeholder: some View {
+        Image(systemName: "person.fill")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.white.opacity(0.14))
     }
 }
+
+/// Шестерёнка настроек.
+struct SettingsToolbarButton: View {
+    var body: some View {
+        NavigationLink {
+            SettingsView()
+        } label: {
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .accessibilityLabel("Настройки")
+    }
+}
+
+// MARK: - Общие элементы
 
 /// Заголовок раздела в стиле Anixart.
 struct SectionTitle: View {
@@ -119,6 +235,44 @@ struct GlassCard<Content: View>: View {
     }
 }
 
+/// Горизонтальные стеклянные чипы разделов (как суперменю в Anixart).
+struct ChipBar<Item: Hashable>: View {
+    let items: [Item]
+    @Binding var selection: Item
+    let title: (Item) -> String
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(items, id: \.self) { item in
+                    Button {
+                        selection = item
+                    } label: {
+                        Text(title(item))
+                            .font(.system(size: 13, weight: selection == item ? .semibold : .regular))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .background(
+                                selection == item
+                                    ? AnyShapeStyle(LinearGradient(colors: [settings.theme.accent, settings.theme.accent2],
+                                                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    : AnyShapeStyle(Color.white.opacity(0.09)),
+                                in: Capsule()
+                            )
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(selection == item ? 0.25 : 0.10), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .animation(settings.animation, value: selection)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+        }
+    }
+}
+
 /// Общие состояния экранов каталога.
 struct LoadStateView: View {
     let message: String
@@ -142,6 +296,27 @@ struct LoadStateView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 40)
+        .padding(.horizontal, 24)
+    }
+}
+
+/// Пустое состояние с иконкой и подсказкой.
+struct EmptyStateView: View {
+    let icon: String
+    let text: String
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 32))
+                .foregroundStyle(.white.opacity(0.35))
+            Text(text)
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.65))
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 56)
         .padding(.horizontal, 24)
     }
 }

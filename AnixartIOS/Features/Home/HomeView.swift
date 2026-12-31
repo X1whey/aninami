@@ -39,19 +39,12 @@ struct HomeView: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink {
-                    SettingsView()
-                } label: {
-                    Image(systemName: "gearshape.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-                .accessibilityLabel("Настройки")
+            ToolbarItem(placement: .topBarLeading) {
+                SettingsToolbarButton()
             }
-        }
-        .navigationDestination(for: Release.self) { release in
-            ReleaseDetailView(initial: release)
+            ToolbarItem(placement: .topBarTrailing) {
+                ProfileAvatarButton()
+            }
         }
         .refreshable { await load() }
         .task { if releases.isEmpty { await load() } }
