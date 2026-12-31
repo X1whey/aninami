@@ -1,42 +1,20 @@
 {
-  "name": "Anixart iOS",
-  "identifier": "io.github.x1whey.anixartios.source",
-  "subtitle": "Anixart для iOS (неподписанный IPA)",
-  "description": "Нативное приложение Anixart для iPhone со встроенным плеером.",
+  "name": "Aninami",
+  "identifier": "io.github.x1whey.aninami.source",
+  "subtitle": "Аниме-каталог (Aninami)",
+  "description": "Aninami — нативный клиент каталога аниме для iPhone со встроенным плеером.",
   "website": "https://github.com/X1whey/anixart",
   "tintColor": "#F04E5C",
   "apps": [
     {
-      "name": "Anixart",
-      "bundleIdentifier": "io.github.x1whey.anixartios",
+      "name": "Aninami",
+      "bundleIdentifier": "io.github.x1whey.aninami",
       "developerName": "X1whey",
       "subtitle": "Аниме-каталог и плеер",
-      "localizedDescription": "Нативный клиент Anixart для iOS: каталог, поиск, страницы аниме, озвучки, серии, избранное, история и встроенный плеер.",
+      "localizedDescription": "Aninami: каталог аниме, поиск, страницы релизов, озвучки, серии, избранное, история и встроенный плеер на Liquid Glass.",
       "tintColor": "#F04E5C",
       "category": "entertainment",
-      "versions": [
-        {
-          "version": "1.0.19",
-          "date": "2026-12-31T19:19:30Z",
-          "localizedDescription": "Сборка 19 от 2026-12-31",
-          "downloadURL": "https://github.com/X1whey/anixart/releases/latest/download/Anixart.ipa",
-          "size": 520003
-        },
-        {
-          "version": "1.0.9",
-          "date": "2026-12-31T18:20:41Z",
-          "localizedDescription": "Сборка 9 от 2026-12-31",
-          "downloadURL": "https://github.com/X1whey/anixart/releases/latest/download/Anixart.ipa",
-          "size": 378406
-        },
-        {
-          "version": "1.0.2",
-          "date": "2026-12-31T18:18:33Z",
-          "localizedDescription": "Сборка 2 от 2026-12-31",
-          "downloadURL": "https://github.com/X1whey/anixart/releases/latest/download/Anixart.ipa",
-          "size": 100
-        }
-      ]
+      "versions": []
     }
   ]
 }

@@ -1,27 +1,35 @@
-# Anixart iOS
+# Aninami (iOS)
 
-Нативное приложение Anixart для iPhone (Swift + SwiftUI) со встроенным плеером AnixPlayer (mpv + FFmpeg, Anime4K на Metal).
+Aninami — нативное приложение для iPhone: каталог аниме и встроенный плеер. Работает с API Anixart.
 
-Проект создаётся с нуля по материалам анализа APK `anixart_v11-3.apk` и `AnixPlayer 1.4.apk` (JADX, ресурсы, Retrofit-интерфейсы, манифесты).
+Раньше проект назывался Anixart iOS. Теперь это отдельное приложение Aninami на API Anixart, без притязаний быть его прототипом.
 
-## Правила проекта
+## API
 
-- Только нативные iOS-технологии: SwiftUI, UIKit, URLSession, AVFoundation, Metal, SwiftData, Keychain.
-- Никакого WebView как основы, никаких заглушек, фиктивных кнопок и выдуманных API.
-- Оригинальные ресурсы Anixart переносятся в `Assets.xcassets`; библиотечные ресурсы Android-библиотек не переносятся.
-- `AVPlayer` — резервный движок; основной — `MPVPlaybackEngine` (libmpv/FFmpeg, XCFramework из Releases).
-- Android `.so` не используются.
+Все ручки взяты из проверенного рабочего веба [X1whey/anixart-web](https://github.com/X1whey/anixart-web) (`js/app.js`):
+
+- каталог: `POST filter/{page}` с `{sort}` (1 популярное, 3 рейтинг, 4 новинки, 5 обновления);
+- поиск: `POST search/releases/{page}` с `{query}` -> `content`;
+- релиз: `GET release/{id}` -> `release`;
+- озвучки, источники, серии: `episode/{rid}`, `episode/{rid}/{tid}`, `episode/{rid}/{tid}/{sid}`;
+- видео: `episode/target/{rid}/{sid}/{pos}` -> `episode` (у Kodik ссылка без query);
+- избранное: `GET favorite/all/{page}`, `POST favorite/add` и `favorite/remove` с `{release_id}`;
+- вход: `POST auth/signIn` с JSON `{login, password}` -> `token`;
+- профиль: `GET profile/info` -> `profile` или объект в корне;
+- постеры: `s.anixmirai.com/posters/{image}.jpg` через прокси `images.weserv.nl`.
+
+Токен передаётся query-параметром `token`. При ответе 401 сессия сбрасывается.
+
+## Сборка
+
+GitHub Actions собирает приложение на macOS 15 с Xcode 26.x, публикует `Aninami.ipa` в Releases и обновляет `apps.json` для LiveContainer.
+
+Источник для LiveContainer: `https://raw.githubusercontent.com/X1whey/anixart/main/apps.json`.
 
 ## Структура
 
 ```
-AnixartIOS/        исходники приложения
-Assets/            оригинальные ресурсы (Assets.xcassets)
-Docs/              план, карта экранов, API, ресурсы, отчёты
-Tools/             скрипты извлечения ресурсов и проверок
-.github/workflows/ сборка iOS (Simulator + unsigned IPA)
+AnixartIOS/        исходники приложения (SwiftUI)
+Tools/             генератор Xcode-проекта и обновление apps.json
+.github/workflows/ сборка iOS (Simulator + unsigned IPA, релиз, apps.json)
 ```
-
-## Статус
-
-Этап 1: инвентаризация материалов и каркас репозитория. См. `Docs/PLAN.md`.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update apps.json (AltStore / LiveContainer source) for a new build.
+"""Update apps.json (AltStore / LiveContainer source) for a new Aninami build.
 
 Usage: python3 Tools/update_apps_json.py <version> <ipa-path> <apps.json> [build-number]
 """
@@ -8,8 +8,8 @@ import json
 import os
 import sys
 
-BUNDLE_ID = "io.github.x1whey.anixartios"
-DOWNLOAD_URL = "https://github.com/X1whey/anixart/releases/latest/download/Anixart.ipa"
+BUNDLE_ID = "io.github.x1whey.aninami"
+DOWNLOAD_URL = "https://github.com/X1whey/anixart/releases/latest/download/Aninami.ipa"
 
 
 def main():
@@ -31,7 +31,7 @@ def main():
                 data = json.load(f)
             apps = data.get("apps") or []
             if apps:
-                old_versions = apps[0].get("versions") or []
+                old_versions = [v for v in (apps[0].get("versions") or []) if v.get("downloadURL", "").endswith("Aninami.ipa")]
         except Exception:
             old_versions = []
 
@@ -45,19 +45,19 @@ def main():
     versions = [new_version] + [v for v in old_versions if v.get("version") != version][:9]
 
     source = {
-        "name": "Anixart iOS",
-        "identifier": "io.github.x1whey.anixartios.source",
-        "subtitle": "Anixart для iOS (неподписанный IPA)",
-        "description": "Нативное приложение Anixart для iPhone со встроенным плеером.",
+        "name": "Aninami",
+        "identifier": "io.github.x1whey.aninami.source",
+        "subtitle": "Аниме-каталог (Aninami)",
+        "description": "Aninami — нативный клиент каталога аниме для iPhone со встроенным плеером.",
         "website": "https://github.com/X1whey/anixart",
         "tintColor": "#F04E5C",
         "apps": [
             {
-                "name": "Anixart",
+                "name": "Aninami",
                 "bundleIdentifier": BUNDLE_ID,
                 "developerName": "X1whey",
                 "subtitle": "Аниме-каталог и плеер",
-                "localizedDescription": "Нативный клиент Anixart для iOS: каталог, поиск, страницы аниме, озвучки, серии, избранное, история и встроенный плеер.",
+                "localizedDescription": "Aninami: каталог аниме, поиск, страницы релизов, озвучки, серии, избранное, история и встроенный плеер на Liquid Glass.",
                 "tintColor": "#F04E5C",
                 "category": "entertainment",
                 "versions": versions,
