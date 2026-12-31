@@ -57,7 +57,7 @@ struct PlayerView: View {
                     .foregroundStyle(settings.theme.accent)
             }
             .padding(.horizontal, 32)
-        } else if let target, let raw = target.url, let url = URL(string: raw) {
+        } else if let target, let raw = target.playableURLString, let url = URL(string: raw) {
             if target.iframe == true {
                 WebPlayerView(url: url)
             } else if let player {
@@ -203,7 +203,7 @@ struct PlayerView: View {
                 releaseID: route.release.id, sourceID: route.source.id, position: position
             )
             target = resolved
-            if resolved.iframe != true, let raw = resolved.url, let url = URL(string: raw) {
+            if resolved.iframe != true, let raw = resolved.playableURLString, let url = URL(string: raw) {
                 let item = AVPlayerItem(url: url)
                 let avPlayer = AVPlayer(playerItem: item)
                 let saved = history.progress(

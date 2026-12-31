@@ -47,7 +47,7 @@ struct ProfileView: View {
                     .foregroundStyle(.white)
             }
             .padding(.top, 20)
-            Text("Вход в Anixart")
+            Text("Вход в Aninami")
                 .font(.system(size: 22, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
             GlassCard {
@@ -104,7 +104,7 @@ struct ProfileView: View {
                     .background(Color.white.opacity(0.08))
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(session.profile?.displayName ?? "Аккаунт Anixart")
+                        Text(session.profile?.displayName ?? "Аккаунт Aninami")
                             .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(.white)
                         if let login = session.profile?.login {
