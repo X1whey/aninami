@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Корень приложения: нижняя панель как в Anixart —
-/// Главная, Обзор, Закладки, Лента и плавающая кнопка поиска.
+/// четыре вкладки в стеклянной капсуле и кнопка поиска справа от них, в один ряд.
 /// Профиль открывается аватаром в правом верхнем углу шапки.
 struct RootView: View {
     @EnvironmentObject private var session: SessionStore
@@ -9,40 +9,62 @@ struct RootView: View {
     @State private var selection: AppTab = .home
     @State private var searchPresented = false
 
-    enum AppTab: Hashable {
+    enum AppTab: String, CaseIterable, Hashable {
         case home, discover, bookmarks, feed
+
+        var title: String {
+            switch self {
+            case .home: return "Главная"
+            case .discover: return "Обзор"
+            case .bookmarks: return "Закладки"
+            case .feed: return "Лента"
+            }
+        }
+
+        var icon: String {
+            switch self {
+            case .home: return "house.fill"
+            case .discover: return "square.grid.2x2.fill"
+            case .bookmarks: return "bookmark.fill"
+            case .feed: return "newspaper.fill"
+            }
+        }
     }
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        ZStack {
             TabView(selection: $selection) {
                 NavigationStack {
                     HomeView().appDestinations()
+                        .bottomBarInset()
+                        .toolbar(.hidden, for: .tabBar)
                 }
-                .tabItem { Label("Главная", systemImage: "house.fill") }
                 .tag(AppTab.home)
 
                 NavigationStack {
                     DiscoverView().appDestinations()
+                        .bottomBarInset()
+                        .toolbar(.hidden, for: .tabBar)
                 }
-                .tabItem { Label("Обзор", systemImage: "square.grid.2x2.fill") }
                 .tag(AppTab.discover)
 
                 NavigationStack {
                     BookmarksView().appDestinations()
+                        .bottomBarInset()
+                        .toolbar(.hidden, for: .tabBar)
                 }
-                .tabItem { Label("Закладки", systemImage: "bookmark.fill") }
                 .tag(AppTab.bookmarks)
 
                 NavigationStack {
                     FeedView().appDestinations()
+                        .bottomBarInset()
+                        .toolbar(.hidden, for: .tabBar)
                 }
-                .tabItem { Label("Лента", systemImage: "newspaper.fill") }
                 .tag(AppTab.feed)
             }
             .tint(settings.theme.accent)
 
-            searchButton
+            bottomBar
         }
         .sensoryFeedback(.selection, trigger: selection)
         .fullScreenCover(isPresented: $searchPresented) {
@@ -57,24 +79,67 @@ struct RootView: View {
         }
     }
 
-    private var searchButton: some View {
-        Button {
-            searchPresented = true
-        } label: {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 56, height: 56)
-                .glassSurface(cornerRadius: 28, tint: settings.theme.accent.opacity(0.35), interactive: true)
+    // MARK: - Нижняя панель: 4 вкладки + поиск справа
+
+    private var bottomBar: some View {
+        VStack {
+            Spacer()
+            HStack(spacing: 10) {
+                HStack(spacing: 4) {
+                    ForEach(AppTab.allCases, id: \.self) { tab in
+                        Button {
+                            selection = tab
+                        } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: tab.icon)
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .frame(height: 22)
+                                Text(tab.title)
+                                    .font(.system(size: 10, weight: selection == tab ? .semibold : .regular))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                            }
+                            .foregroundStyle(selection == tab ? settings.theme.accent : Color.white.opacity(0.6))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .animation(settings.animation, value: selection)
+                        .accessibilityLabel(tab.title)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .glassSurface(cornerRadius: 28, interactive: false)
+
+                Button {
+                    searchPresented = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 54, height: 54)
+                        .glassSurface(cornerRadius: 27, tint: settings.theme.accent.opacity(0.35), interactive: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Поиск")
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 6)
         }
-        .buttonStyle(.plain)
-        .padding(.trailing, 18)
-        .padding(.bottom, 94)
-        .accessibilityLabel("Поиск")
     }
 }
 
 // MARK: - Навигация по релизам и коллекциям
+
+extension View {
+    /// Отступ прокрутки под нижнюю панель, чтобы контент не уходил под неё.
+    func bottomBarInset() -> some View {
+        self.safeAreaInset(edge: .bottom) {
+            Color.clear.frame(height: 72)
+        }
+    }
+}
 
 extension View {
     func appDestinations() -> some View {
