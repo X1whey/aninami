@@ -64,7 +64,7 @@ final class SettingsStore: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
-        themeID = defaults.string(forKey: "anixart.theme") ?? "aurora"
+        themeID = defaults.string(forKey: "anixart.theme") ?? "carmine"
         auroraIntensity = defaults.object(forKey: "anixart.aurora") as? Double ?? 0.8
         cardCorner = defaults.object(forKey: "anixart.corner") as? Double ?? 16
         showRatings = defaults.object(forKey: "anixart.ratings") as? Bool ?? true
@@ -78,7 +78,7 @@ final class SettingsStore: ObservableObject {
     }
 
     func reset() {
-        themeID = "aurora"
+        themeID = "carmine"
         auroraIntensity = 0.8
         cardCorner = 16
         showRatings = true
