@@ -41,7 +41,6 @@ struct SearchView: View {
         .navigationTitle("Поиск")
         .navigationBarTitleDisplayMode(.large)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 if let onClose {

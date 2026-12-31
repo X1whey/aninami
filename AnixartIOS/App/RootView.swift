@@ -7,9 +7,10 @@ struct RootView: View {
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var settings: SettingsStore
     @State private var selection: AppTab = .home
+    @State private var searchPresented = false
 
     enum AppTab: Hashable {
-        case home, discover, bookmarks, feed, search
+        case home, discover, bookmarks, feed
     }
 
     var body: some View {
@@ -38,28 +39,27 @@ struct RootView: View {
                 }
                 .tabItem { Label("Лента", systemImage: "newspaper.fill") }
                 .tag(AppTab.feed)
-
-                NavigationStack {
-                    SearchView(onClose: {
-                        withAnimation(.snappy) { selection = .home }
-                    })
-                    .appDestinations()
-                }
-                .tabItem { Label("Поиск", systemImage: "magnifyingglass") }
-                .tag(AppTab.search)
             }
             .tint(settings.theme.accent)
 
-            if selection != .search {
-                searchButton
-            }
+            searchButton
         }
         .sensoryFeedback(.selection, trigger: selection)
+        .fullScreenCover(isPresented: $searchPresented) {
+            NavigationStack {
+                SearchView(onClose: { searchPresented = false })
+                    .appDestinations()
+            }
+            .environmentObject(session)
+            .environmentObject(settings)
+            .preferredColorScheme(.dark)
+            .tint(settings.theme.accent)
+        }
     }
 
     private var searchButton: some View {
         Button {
-            withAnimation(.snappy) { selection = .search }
+            searchPresented = true
         } label: {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 20, weight: .semibold))
@@ -70,7 +70,6 @@ struct RootView: View {
         .buttonStyle(.plain)
         .padding(.trailing, 18)
         .padding(.bottom, 94)
-        .transition(.scale.combined(with: .opacity))
         .accessibilityLabel("Поиск")
     }
 }
