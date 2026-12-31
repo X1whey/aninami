@@ -2,7 +2,7 @@
 """Generate AnixartIOS.xcodeproj/project.pbxproj from the files on disk.
 
 Usage: python3 Tools/gen_xcodeproj.py   (run from the repository root)
-All .swift files under AnixartIOS/ are included in the single AnixartIOS target.
+All .swift files under AnixartIOS/ are included in the single Aninami app target.
 Run it again after adding files.
 """
 import hashlib
@@ -11,8 +11,8 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = "AnixartIOS"
-BUNDLE_ID = "io.github.x1whey.anixartios"
-PRODUCT = "AnixartIOS"
+BUNDLE_ID = "io.github.x1whey.aninami"
+PRODUCT = "Aninami"
 
 
 def uid(key):
@@ -111,7 +111,8 @@ def main():
         "SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 17.0; TARGETED_DEVICE_FAMILY = 1; "
         "GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = AnixartIOS/Info.plist; "
         "CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 1.0; "
-        "ENABLE_USER_SCRIPT_SANDBOXING = YES; SWIFT_STRICT_CONCURRENCY = minimal;"
+        "ENABLE_USER_SCRIPT_SANDBOXING = YES; "
+        "SWIFT_STRICT_CONCURRENCY = minimal;"
     )
     out.append(f'  {uid("cfg_target_debug")} = {{isa = XCBuildConfiguration; buildSettings = {{{target_settings} SWIFT_OPTIMIZATION_LEVEL = "-Onone";}}; name = Debug;}};')
     out.append(f'  {uid("cfg_target_release")} = {{isa = XCBuildConfiguration; buildSettings = {{{target_settings} SWIFT_OPTIMIZATION_LEVEL = "-O";}}; name = Release;}};')
