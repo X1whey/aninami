@@ -3,11 +3,12 @@ import AVKit
 import WebKit
 
 /// Встроенный плеер. Сейчас: AVPlayer для прямых ссылок, WKWebView для
-/// iframe-источников. Полноценный mpv-движок подключается отдельно.
+/// iframe-источников (Kodik). Полноценный mpv-движок подключается отдельно.
 struct PlayerView: View {
     let route: PlayerRoute
 
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var settings: SettingsStore
     @State private var position: Int
     @State private var target: EpisodeTarget?
     @State private var isLoading = true
@@ -41,19 +42,19 @@ struct PlayerView: View {
     @ViewBuilder
     private var content: some View {
         if isLoading {
-            ProgressView().tint(Theme.accent)
+            ProgressView().tint(settings.theme.accent)
         } else if let errorText {
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 30))
-                    .foregroundStyle(Theme.textTertiary)
+                    .foregroundStyle(Color.white.opacity(0.45))
                 Text(errorText)
                     .font(.system(size: 14))
-                    .foregroundStyle(Theme.textSecondary)
+                    .foregroundStyle(Color.white.opacity(0.7))
                     .multilineTextAlignment(.center)
                 Button("Повторить") { Task { await load(force: true) } }
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(settings.theme.accent)
             }
             .padding(.horizontal, 32)
         } else if let target, let raw = target.url, let url = URL(string: raw) {
@@ -67,7 +68,7 @@ struct PlayerView: View {
         } else {
             Text("Источник не вернул ссылку на видео.")
                 .font(.system(size: 14))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Color.white.opacity(0.7))
         }
     }
 
@@ -113,17 +114,25 @@ struct PlayerView: View {
             Button {
                 go(to: position - 1)
             } label: {
-                Image(systemName: "backward.end.fill")
+                Label("Предыдущая", systemImage: "backward.end.fill")
+                    .labelStyle(.iconOnly)
                     .font(.system(size: 18))
             }
             .disabled(!route.episodes.contains(where: { $0.position == position - 1 }))
+
+            if (target?.iframe ?? false) {
+                Text("Серия \(position)")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
 
             Spacer()
 
             Button {
                 go(to: position + 1)
             } label: {
-                Image(systemName: "forward.end.fill")
+                Label("Следующая", systemImage: "forward.end.fill")
+                    .labelStyle(.iconOnly)
                     .font(.system(size: 18))
             }
             .disabled(!route.episodes.contains(where: { $0.position == position + 1 }))
@@ -147,19 +156,19 @@ struct PlayerView: View {
                 } label: {
                     HStack {
                         Text(episode.title)
-                            .foregroundStyle(Theme.text)
+                            .foregroundStyle(Color.white)
                         Spacer()
                         if episode.position == position {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 11))
-                                .foregroundStyle(Theme.accent)
+                                .foregroundStyle(settings.theme.accent)
                         }
                     }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Color.white.opacity(0.08))
             }
             .scrollContentBackground(.hidden)
-            .background(Theme.background)
+            .background(Color.black)
             .navigationTitle("Серии")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
