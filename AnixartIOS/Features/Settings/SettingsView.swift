@@ -152,7 +152,7 @@ struct SettingsView: View {
     private var aboutSection: some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Anixart для iOS")
+                Text("Aninami для iOS")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                 let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -160,7 +160,7 @@ struct SettingsView: View {
                 Text("Версия \(version) (\(build))")
                     .font(.system(size: 12))
                     .foregroundStyle(.white.opacity(0.6))
-                Text("Нативное приложение: SwiftUI, Liquid Glass, AVFoundation, Metal.")
+                Text("Клиент каталога аниме: SwiftUI, Liquid Glass, AVFoundation, Metal.")
                     .font(.system(size: 12))
                     .foregroundStyle(.white.opacity(0.6))
             }
