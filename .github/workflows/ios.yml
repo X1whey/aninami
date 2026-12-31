@@ -109,3 +109,15 @@ jobs:
             git commit -m "Update LiveContainer source for build ${{ github.run_number }} [skip ci]"
             git push
           fi
+
+      - name: Publish logs on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="logs-${GITHUB_RUN_NUMBER}"
+          FILES=""
+          for f in build-device.log build-simulator.log; do [ -f "$f" ] && FILES="$FILES $f"; done
+          if [ -z "$FILES" ]; then FILES="."; fi
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Logs $TAG" --notes "Failure logs"
+          gh release upload "$TAG" $FILES --clobber
