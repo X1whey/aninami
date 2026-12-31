@@ -6,7 +6,11 @@ struct HomeView: View {
     @State private var releases: [Release] = []
     @State private var isLoading = true
     @State private var errorText: String?
+    @State private var sort = 1
 
+    private let sorts: [(id: Int, title: String)] = [
+        (1, "Популярное"), (4, "Новинки"), (3, "Рейтинг"), (5, "Обновления")
+    ]
     private let api = AnixartAPI()
 
     var body: some View {
@@ -17,6 +21,7 @@ struct HomeView: View {
                     if !history.entries.isEmpty {
                         continueRow
                     }
+                    sortChips
                     if let errorText {
                         LoadStateView(message: errorText) { Task { await load() } }
                     } else if isLoading && releases.isEmpty {
@@ -30,7 +35,7 @@ struct HomeView: View {
             }
             .scrollIndicators(.hidden)
         }
-        .navigationTitle("Anixart")
+        .navigationTitle("Aninami")
         .navigationBarTitleDisplayMode(.large)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
@@ -50,6 +55,38 @@ struct HomeView: View {
         }
         .refreshable { await load() }
         .task { if releases.isEmpty { await load() } }
+    }
+
+    private var sortChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(sorts, id: \.id) { item in
+                    Button {
+                        guard sort != item.id else { return }
+                        sort = item.id
+                        Task { await load() }
+                    } label: {
+                        Text(item.title)
+                            .font(.system(size: 13, weight: sort == item.id ? .semibold : .regular))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .background(
+                                sort == item.id
+                                    ? AnyShapeStyle(LinearGradient(colors: [settings.theme.accent, settings.theme.accent2],
+                                                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    : AnyShapeStyle(Color.white.opacity(0.09)),
+                                in: Capsule()
+                            )
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(sort == item.id ? 0.25 : 0.10), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .animation(settings.animation, value: sort)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+        }
     }
 
     private var continueRow: some View {
@@ -105,7 +142,7 @@ struct HomeView: View {
         isLoading = true
         errorText = nil
         do {
-            releases = try await api.catalog(page: 0)
+            releases = try await api.catalog(page: 0, sort: sort)
         } catch {
             errorText = error.localizedDescription
         }
