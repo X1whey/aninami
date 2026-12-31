@@ -2,13 +2,14 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
         TabView {
             NavigationStack {
                 HomeView()
             }
-            .tabItem { Label("Главная", systemImage: "house.fill") }
+            .tabItem { Label("Главная", systemImage: "sparkles") }
 
             NavigationStack {
                 SearchView()
@@ -25,7 +26,7 @@ struct RootView: View {
             }
             .tabItem { Label("Профиль", systemImage: "person.fill") }
         }
-        .background(Theme.background)
+        .tint(settings.theme.accent)
     }
 }
 
@@ -35,8 +36,8 @@ struct SectionTitle: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 17, weight: .bold))
-            .foregroundStyle(Theme.text)
+            .font(.system(size: 20, weight: .bold, design: .rounded))
+            .foregroundStyle(.white)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -46,45 +47,53 @@ struct SectionTitle: View {
 /// Карточка релиза в сетке каталога.
 struct PosterTile: View {
     let release: Release
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var pressed = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .topTrailing) {
-                PosterImage(url: release.posterURL)
+                PosterImage(url: release.posterURL, cornerRadius: CGFloat(settings.cardCorner))
                     .aspectRatio(2.0 / 3.0, contentMode: .fit)
-                if let rating = release.ratingText {
+                if settings.showRatings, let rating = release.ratingText {
                     HStack(spacing: 2) {
                         Image(systemName: "star.fill").font(.system(size: 9))
                         Text(rating).font(.system(size: 11, weight: .semibold))
                     }
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(Color.black.opacity(0.65), in: Capsule())
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .glassCapsule(tint: nil, interactive: false)
                     .padding(6)
                 }
             }
             Text(release.title)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.text)
+                .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
         }
+        .scaleEffect(pressed ? 0.96 : 1)
+        .animation(settings.animation, value: pressed)
+        .onLongPressGesture(minimumDuration: 0.01, pressing: { isPressing in
+            pressed = isPressing
+        }, perform: {})
     }
 }
 
 /// Сетка постеров.
 struct PosterGrid: View {
     let releases: [Release]
+    @EnvironmentObject private var settings: SettingsStore
 
     private let columns = [
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10)
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12)
     ]
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 14) {
+        LazyVGrid(columns: columns, spacing: 16) {
             ForEach(releases) { release in
                 NavigationLink(value: release) {
                     PosterTile(release: release)
@@ -93,6 +102,20 @@ struct PosterGrid: View {
             }
         }
         .padding(.horizontal, 16)
+        .animation(settings.animation, value: releases.count)
+    }
+}
+
+/// Стеклянная строка/карточка.
+struct GlassCard<Content: View>: View {
+    var cornerRadius: CGFloat = 20
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        content()
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassSurface(cornerRadius: cornerRadius)
     }
 }
 
@@ -102,17 +125,20 @@ struct LoadStateView: View {
     let retry: () -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 28))
-                .foregroundStyle(Theme.textTertiary)
+                .font(.system(size: 30))
+                .foregroundStyle(.white.opacity(0.45))
             Text(message)
                 .font(.system(size: 14))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(.white.opacity(0.7))
                 .multilineTextAlignment(.center)
             Button("Повторить", action: retry)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .glassCapsule(interactive: true)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 40)
