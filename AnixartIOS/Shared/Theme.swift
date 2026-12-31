@@ -28,6 +28,12 @@ extension Color {
     }
 }
 
+extension View {
+    func cardBackground() -> some View {
+        self.background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
 /// Загрузка постера с кэшем и плавным появлением.
 struct PosterImage: View {
     let url: URL?
