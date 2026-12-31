@@ -12,7 +12,7 @@ enum APIError: LocalizedError {
         switch self {
         case .invalidResponse: return "Некорректный ответ сервера."
         case .httpStatus(let code): return "Ошибка сервера: HTTP \(code)."
-        case .apiCode(let code): return "Anixart API вернул код \(code)."
+        case .apiCode(let code): return "Сервер вернул код \(code)."
         case .missingToken: return "Сервер не вернул токен авторизации."
         case .emptyResponse: return "Сервер вернул пустой ответ."
         case .decodingFailed: return "Не удалось прочитать ответ сервера."
@@ -27,22 +27,43 @@ struct APIClient {
 
     var session: URLSession = .shared
 
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        do {
+            return try decoder.decode(T.self, from: data)
+        } catch {
+            throw APIError.decodingFailed
+        }
+    }
+
     func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], token: String? = nil) async throws -> T {
+        let data = try await getData(path, query: query, token: token)
+        return try APIClient.decode(T.self, from: data)
+    }
+
+    /// Сырые данные GET-ответа (когда ответ бывает без обёртки).
+    func getData(_ path: String, query: [URLQueryItem] = [], token: String? = nil) async throws -> Data {
         var items = query
         if let token { items.append(URLQueryItem(name: "token", value: token)) }
         let request = try makeRequest(path, method: "GET", query: items)
-        return try await execute(request)
+        return try await executeData(request)
     }
 
     func post<T: Decodable>(_ path: String, body: Data? = nil, query: [URLQueryItem] = [], token: String? = nil) async throws -> T {
+        let data = try await postData(path, body: body, query: query, token: token)
+        return try APIClient.decode(T.self, from: data)
+    }
+
+    func postData(_ path: String, body: Data? = nil, query: [URLQueryItem] = [], token: String? = nil) async throws -> Data {
         var items = query
         if let token { items.append(URLQueryItem(name: "token", value: token)) }
         var request = try makeRequest(path, method: "POST", query: items)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let body {
             request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        return try await execute(request)
+        return try await executeData(request)
     }
 
     func postJSON<T: Decodable, B: Encodable>(_ path: String, body: B, query: [URLQueryItem] = [], token: String? = nil) async throws -> T {
@@ -56,7 +77,8 @@ struct APIClient {
         components.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
         request.httpBody = components.percentEncodedQuery?.data(using: .utf8)
         request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        return try await execute(request)
+        let data = try await executeData(request)
+        return try APIClient.decode(T.self, from: data)
     }
 
     private func makeRequest(_ path: String, method: String, query: [URLQueryItem]) throws -> URLRequest {
@@ -77,7 +99,7 @@ struct APIClient {
         return request
     }
 
-    private func execute<T: Decodable>(_ request: URLRequest) async throws -> T {
+    private func executeData(_ request: URLRequest) async throws -> Data {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         if http.statusCode == 401 {
@@ -88,12 +110,6 @@ struct APIClient {
         }
         guard (200..<300).contains(http.statusCode) else { throw APIError.httpStatus(http.statusCode) }
         guard !data.isEmpty else { throw APIError.emptyResponse }
-        do {
-            let decoder = JSONDecoder()
-            decoder.keyDecodingStrategy = .convertFromSnakeCase
-            return try decoder.decode(T.self, from: data)
-        } catch {
-            throw APIError.decodingFailed
-        }
+        return data
     }
 }
