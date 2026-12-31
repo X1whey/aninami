@@ -1,0 +1,77 @@
+name: iOS build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Simulator + unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate Xcode project
+        run: python3 Tools/gen_xcodeproj.py
+
+      - name: Show Xcode and scheme
+        run: |
+          xcodebuild -version
+          xcodebuild -list -project AnixartIOS.xcodeproj
+
+      - name: Build for iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project AnixartIOS.xcodeproj \
+            -scheme AnixartIOS \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/Simulator \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee build-simulator.log
+
+      - name: Build for generic iOS device (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project AnixartIOS.xcodeproj \
+            -scheme AnixartIOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/Device \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee build-device.log
+
+      - name: Package unsigned IPA
+        run: |
+          APP="build/Device/Build/Products/Release-iphoneos/AnixartIOS.app"
+          test -d "$APP"
+          rm -rf Payload Anixart.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry Anixart.ipa Payload
+          unzip -l Anixart.ipa | head -20
+          shasum -a 256 Anixart.ipa
+
+      - name: Upload unsigned IPA and logs
+        uses: actions/upload-artifact@v4
+        with:
+          name: Anixart-unsigned-ipa
+          path: |
+            Anixart.ipa
+            build-simulator.log
+            build-device.log
+          if-no-files-found: error
