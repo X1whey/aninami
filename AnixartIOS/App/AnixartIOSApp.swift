@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct AnixartIOSApp: App {
     @StateObject private var session = SessionStore()
+    @StateObject private var settings = SettingsStore()
 
     init() {
         URLCache.shared = URLCache(memoryCapacity: 64 * 1024 * 1024,
@@ -14,8 +15,9 @@ struct AnixartIOSApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(session)
+                .environmentObject(settings)
                 .preferredColorScheme(.dark)
-                .tint(Theme.accent)
+                .tint(settings.theme.accent)
         }
     }
 }
