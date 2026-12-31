@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Готовые темы приложения. Цвета подобраны вокруг фирменного кармина Anixart.
+/// Готовые темы приложения. Цвета подобраны вокруг фирменного кармина.
 struct AppTheme: Identifiable, Equatable {
     let id: String
     let name: String
@@ -19,7 +19,7 @@ struct AppTheme: Identifiable, Equatable {
             aurora: [Color(hex: 0x4FE3C1), Color(hex: 0x5B7CFF), Color(hex: 0xB46BFF)]
         ),
         AppTheme(
-            id: "carmine", name: "Кармин", subtitle: "родной Anixart",
+            id: "carmine", name: "Кармин", subtitle: "фирменный красный",
             accent: Color(hex: 0xF04E5C), accent2: Color(hex: 0xFF9A5C),
             background: Color(hex: 0x0E0E11),
             aurora: [Color(hex: 0xF04E5C), Color(hex: 0x8A2E6B), Color(hex: 0x3B1B6B)]
