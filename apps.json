@@ -14,7 +14,15 @@
       "localizedDescription": "Aninami: каталог аниме, поиск, страницы релизов, озвучки, серии, избранное, история и встроенный плеер на Liquid Glass.",
       "tintColor": "#F04E5C",
       "category": "entertainment",
-      "versions": []
+      "versions": [
+        {
+          "version": "1.0.28",
+          "date": "2026-12-31T19:47:35Z",
+          "localizedDescription": "Сборка 28 от 2026-12-31",
+          "downloadURL": "https://github.com/X1whey/anixart/releases/latest/download/Aninami.ipa",
+          "size": 538968
+        }
+      ]
     }
   ]
 }
