@@ -1,124 +1,76 @@
 import SwiftUI
-import UIKit
 
 /// Корень приложения: системная панель вкладок Apple (Liquid Glass) —
-/// Главная, Обзор, Закладки, Лента. Кнопка поиска стоит справа от панели, на её высоте.
+/// Главная, Обзор, Закладки, Лента. На iOS 26 поиск — системная вкладка-лупа справа от панели.
 /// Профиль открывается аватаром в правом верхнем углу шапки.
 struct RootView: View {
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var settings: SettingsStore
     @State private var selection: AppTab = .home
-    @State private var searchPresented = false
-    @State private var tabBar: TabBarGeometry?
+    @State private var searchQuery = ""
 
     enum AppTab: Hashable {
-        case home, discover, bookmarks, feed
+        case home, discover, bookmarks, feed, search
     }
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            TabView(selection: $selection) {
-                NavigationStack {
-                    HomeView().appDestinations()
-                }
-                .tabItem { Label("Главная", systemImage: "house.fill") }
-                .tag(AppTab.home)
-
-                NavigationStack {
-                    DiscoverView().appDestinations()
-                }
-                .tabItem { Label("Обзор", systemImage: "square.grid.2x2.fill") }
-                .tag(AppTab.discover)
-
-                NavigationStack {
-                    BookmarksView().appDestinations()
-                }
-                .tabItem { Label("Закладки", systemImage: "bookmark.fill") }
-                .tag(AppTab.bookmarks)
-
-                NavigationStack {
-                    FeedView().appDestinations()
-                }
-                .tabItem { Label("Лента", systemImage: "newspaper.fill") }
-                .tag(AppTab.feed)
+        Group {
+            if #available(iOS 26.0, *) {
+                modernTabs
+            } else {
+                legacyTabs
             }
-            .tint(settings.theme.accent)
-
-            searchButton
         }
         .sensoryFeedback(.selection, trigger: selection)
-        .task {
-            // Ждём, пока системная панель встанет на место, и берём её геометрию.
-            try? await Task.sleep(nanoseconds: 400_000_000)
-            tabBar = SystemTabBarMetrics.geometry()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-            Task {
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                tabBar = SystemTabBarMetrics.geometry()
+    }
+
+    /// iOS 26+: системная вкладка поиска (лупа справа от панели), как в Telegram.
+    @available(iOS 26.0, *)
+    private var modernTabs: some View {
+        TabView(selection: $selection) {
+            Tab("Главная", systemImage: "house.fill", value: AppTab.home) {
+                NavigationStack { HomeView().appDestinations() }
+            }
+            Tab("Обзор", systemImage: "square.grid.2x2.fill", value: AppTab.discover) {
+                NavigationStack { DiscoverView().appDestinations() }
+            }
+            Tab("Закладки", systemImage: "bookmark.fill", value: AppTab.bookmarks) {
+                NavigationStack { BookmarksView().appDestinations() }
+            }
+            Tab("Лента", systemImage: "newspaper.fill", value: AppTab.feed) {
+                NavigationStack { FeedView().appDestinations() }
+            }
+            Tab(role: .search) {
+                NavigationStack {
+                    SearchView(query: $searchQuery, showsField: false)
+                        .appDestinations()
+                }
             }
         }
-        .fullScreenCover(isPresented: $searchPresented) {
-            NavigationStack {
-                SearchView(onClose: { searchPresented = false })
-                    .appDestinations()
-            }
-            .environmentObject(session)
-            .environmentObject(settings)
-            .preferredColorScheme(.dark)
-            .tint(settings.theme.accent)
-        }
+        .tint(settings.theme.accent)
+        .searchable(text: $searchQuery, prompt: "Что посмотрим?")
     }
 
-    /// Кнопка поиска справа от системной панели, на её высоте.
-    private var searchButton: some View {
-        let size: CGFloat = 54
-        let bottom: CGFloat = {
-            guard let tabBar else { return 60 }
-            return max(0, tabBar.windowHeight - tabBar.frame.midY - size / 2)
-        }()
-        return Button {
-            searchPresented = true
-        } label: {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: size, height: size)
-                .glassSurface(cornerRadius: size / 2, tint: settings.theme.accent.opacity(0.35), interactive: true)
+    /// iOS 17–25: поиск обычной вкладкой.
+    private var legacyTabs: some View {
+        TabView(selection: $selection) {
+            NavigationStack { HomeView().appDestinations() }
+                .tabItem { Label("Главная", systemImage: "house.fill") }
+                .tag(AppTab.home)
+            NavigationStack { DiscoverView().appDestinations() }
+                .tabItem { Label("Обзор", systemImage: "square.grid.2x2.fill") }
+                .tag(AppTab.discover)
+            NavigationStack { BookmarksView().appDestinations() }
+                .tabItem { Label("Закладки", systemImage: "bookmark.fill") }
+                .tag(AppTab.bookmarks)
+            NavigationStack { FeedView().appDestinations() }
+                .tabItem { Label("Лента", systemImage: "newspaper.fill") }
+                .tag(AppTab.feed)
+            NavigationStack { SearchView(query: $searchQuery).appDestinations() }
+                .tabItem { Label("Поиск", systemImage: "magnifyingglass") }
+                .tag(AppTab.search)
         }
-        .buttonStyle(.plain)
-        .padding(.trailing, 16)
-        .padding(.bottom, bottom)
-        .accessibilityLabel("Поиск")
-    }
-}
-
-/// Геометрия системной панели вкладок (UITabBar) в координатах окна.
-struct TabBarGeometry {
-    let frame: CGRect
-    let windowHeight: CGFloat
-}
-
-enum SystemTabBarMetrics {
-    static func geometry() -> TabBarGeometry? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return nil }
-        guard let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first else { return nil }
-        guard let tabBar = findTabBar(in: window) else { return nil }
-        let rect = tabBar.convert(tabBar.bounds, to: window)
-        guard rect.height > 20, rect.height < 140 else { return nil }
-        return TabBarGeometry(frame: rect, windowHeight: window.bounds.height)
-    }
-
-    private static func findTabBar(in view: UIView) -> UIView? {
-        let name = String(describing: type(of: view))
-        if name.contains("TabBar"), !name.contains("Item"), view.bounds.height > 20, view.bounds.height < 140 {
-            return view
-        }
-        for sub in view.subviews {
-            if let found = findTabBar(in: sub) { return found }
-        }
-        return nil
+        .tint(settings.theme.accent)
     }
 }
 
