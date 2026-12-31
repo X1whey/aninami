@@ -27,7 +27,7 @@ struct Release: Decodable, Identifiable, Hashable {
     let author: String?
     let duration: Int?
     let releaseDate: String?
-    let ageRating: String?
+    let ageRating: Int?
     let isFavorite: Bool?
     let isViewed: Bool?
     let profileListStatus: Int?
@@ -59,9 +59,20 @@ struct Release: Decodable, Identifiable, Hashable {
             .filter { !$0.isEmpty }
     }
 
+    var ageText: String? {
+        guard let ageRating, ageRating > 0 else { return nil }
+        return "\(ageRating)+"
+    }
+
     var ratingText: String? {
         guard let grade, grade > 0 else { return nil }
         return String(format: "%.1f", grade)
+    }
+
+    var episodesText: String {
+        let total = episodesTotal ?? 0
+        if total <= 0 { return category?.name ?? "" }
+        return "\(total) эп."
     }
 }
 
@@ -115,7 +126,6 @@ struct Profile: Decodable, Identifiable, Hashable {
     let login: String?
     let name: String?
     let avatar: String?
-    let status: NamedRef?
     let privilegesLevel: Int?
     let ratingScore: Int?
     let isSponsor: Bool?
