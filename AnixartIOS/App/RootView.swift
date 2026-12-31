@@ -1,72 +1,63 @@
 import SwiftUI
+import UIKit
 
-/// Корень приложения: нижняя панель как в Anixart —
-/// четыре вкладки в стеклянной капсуле и кнопка поиска справа от них, в один ряд.
+/// Корень приложения: системная панель вкладок Apple (Liquid Glass) —
+/// Главная, Обзор, Закладки, Лента. Кнопка поиска стоит справа от панели, на её высоте.
 /// Профиль открывается аватаром в правом верхнем углу шапки.
 struct RootView: View {
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var settings: SettingsStore
     @State private var selection: AppTab = .home
     @State private var searchPresented = false
+    @State private var tabBar: TabBarGeometry?
 
-    enum AppTab: String, CaseIterable, Hashable {
+    enum AppTab: Hashable {
         case home, discover, bookmarks, feed
-
-        var title: String {
-            switch self {
-            case .home: return "Главная"
-            case .discover: return "Обзор"
-            case .bookmarks: return "Закладки"
-            case .feed: return "Лента"
-            }
-        }
-
-        var icon: String {
-            switch self {
-            case .home: return "house.fill"
-            case .discover: return "square.grid.2x2.fill"
-            case .bookmarks: return "bookmark.fill"
-            case .feed: return "newspaper.fill"
-            }
-        }
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .bottomTrailing) {
             TabView(selection: $selection) {
                 NavigationStack {
                     HomeView().appDestinations()
-                        .bottomBarInset()
-                        .toolbar(.hidden, for: .tabBar)
                 }
+                .tabItem { Label("Главная", systemImage: "house.fill") }
                 .tag(AppTab.home)
 
                 NavigationStack {
                     DiscoverView().appDestinations()
-                        .bottomBarInset()
-                        .toolbar(.hidden, for: .tabBar)
                 }
+                .tabItem { Label("Обзор", systemImage: "square.grid.2x2.fill") }
                 .tag(AppTab.discover)
 
                 NavigationStack {
                     BookmarksView().appDestinations()
-                        .bottomBarInset()
-                        .toolbar(.hidden, for: .tabBar)
                 }
+                .tabItem { Label("Закладки", systemImage: "bookmark.fill") }
                 .tag(AppTab.bookmarks)
 
                 NavigationStack {
                     FeedView().appDestinations()
-                        .bottomBarInset()
-                        .toolbar(.hidden, for: .tabBar)
                 }
+                .tabItem { Label("Лента", systemImage: "newspaper.fill") }
                 .tag(AppTab.feed)
             }
             .tint(settings.theme.accent)
 
-            bottomBar
+            searchButton
         }
         .sensoryFeedback(.selection, trigger: selection)
+        .task {
+            // Ждём, пока системная панель встанет на место, и берём её геометрию.
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            tabBar = SystemTabBarMetrics.geometry()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+            Task {
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                tabBar = SystemTabBarMetrics.geometry()
+            }
+        }
         .fullScreenCover(isPresented: $searchPresented) {
             NavigationStack {
                 SearchView(onClose: { searchPresented = false })
@@ -79,67 +70,59 @@ struct RootView: View {
         }
     }
 
-    // MARK: - Нижняя панель: 4 вкладки + поиск справа
-
-    private var bottomBar: some View {
-        VStack {
-            Spacer()
-            HStack(spacing: 10) {
-                HStack(spacing: 4) {
-                    ForEach(AppTab.allCases, id: \.self) { tab in
-                        Button {
-                            selection = tab
-                        } label: {
-                            VStack(spacing: 4) {
-                                Image(systemName: tab.icon)
-                                    .font(.system(size: 18, weight: .semibold))
-                                    .frame(height: 22)
-                                Text(tab.title)
-                                    .font(.system(size: 10, weight: selection == tab ? .semibold : .regular))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
-                            }
-                            .foregroundStyle(selection == tab ? settings.theme.accent : Color.white.opacity(0.6))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .animation(settings.animation, value: selection)
-                        .accessibilityLabel(tab.title)
-                    }
-                }
-                .padding(.horizontal, 6)
-                .glassSurface(cornerRadius: 28, interactive: false)
-
-                Button {
-                    searchPresented = true
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 54, height: 54)
-                        .glassSurface(cornerRadius: 27, tint: settings.theme.accent.opacity(0.35), interactive: true)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Поиск")
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 6)
+    /// Кнопка поиска справа от системной панели, на её высоте.
+    private var searchButton: some View {
+        let size: CGFloat = 54
+        let bottom: CGFloat = {
+            guard let tabBar else { return 60 }
+            return max(0, tabBar.windowHeight - tabBar.frame.midY - size / 2)
+        }()
+        return Button {
+            searchPresented = true
+        } label: {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .glassSurface(cornerRadius: size / 2, tint: settings.theme.accent.opacity(0.35), interactive: true)
         }
+        .buttonStyle(.plain)
+        .padding(.trailing, 16)
+        .padding(.bottom, bottom)
+        .accessibilityLabel("Поиск")
+    }
+}
+
+/// Геометрия системной панели вкладок (UITabBar) в координатах окна.
+struct TabBarGeometry {
+    let frame: CGRect
+    let windowHeight: CGFloat
+}
+
+enum SystemTabBarMetrics {
+    static func geometry() -> TabBarGeometry? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return nil }
+        guard let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first else { return nil }
+        guard let tabBar = findTabBar(in: window) else { return nil }
+        let rect = tabBar.convert(tabBar.bounds, to: window)
+        guard rect.height > 20, rect.height < 140 else { return nil }
+        return TabBarGeometry(frame: rect, windowHeight: window.bounds.height)
+    }
+
+    private static func findTabBar(in view: UIView) -> UIView? {
+        let name = String(describing: type(of: view))
+        if name.contains("TabBar"), !name.contains("Item"), view.bounds.height > 20, view.bounds.height < 140 {
+            return view
+        }
+        for sub in view.subviews {
+            if let found = findTabBar(in: sub) { return found }
+        }
+        return nil
     }
 }
 
 // MARK: - Навигация по релизам и коллекциям
-
-extension View {
-    /// Отступ прокрутки под нижнюю панель, чтобы контент не уходил под неё.
-    func bottomBarInset() -> some View {
-        self.safeAreaInset(edge: .bottom) {
-            Color.clear.frame(height: 72)
-        }
-    }
-}
 
 extension View {
     func appDestinations() -> some View {
