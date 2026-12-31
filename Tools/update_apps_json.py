@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update apps.json (AltStore / LiveContainer source) for a new Aninami build.
+"""Update apps.json (AltStore / LiveContainer source) for a new build.
 
 Usage: python3 Tools/update_apps_json.py <version> <ipa-path> <apps.json> [build-number]
 """
@@ -9,7 +9,7 @@ import os
 import sys
 
 BUNDLE_ID = "io.github.x1whey.aninami"
-DOWNLOAD_URL = "https://github.com/X1whey/anixart/releases/latest/download/Aninami.ipa"
+DOWNLOAD_URL = "https://github.com/X1whey/aninami/releases/latest/download/Aninami.ipa"
 
 
 def main():
@@ -31,7 +31,7 @@ def main():
                 data = json.load(f)
             apps = data.get("apps") or []
             if apps:
-                old_versions = [v for v in (apps[0].get("versions") or []) if v.get("downloadURL", "").endswith("Aninami.ipa")]
+                old_versions = apps[0].get("versions") or []
         except Exception:
             old_versions = []
 
@@ -49,7 +49,7 @@ def main():
         "identifier": "io.github.x1whey.aninami.source",
         "subtitle": "Аниме-каталог (Aninami)",
         "description": "Aninami — нативный клиент каталога аниме для iPhone со встроенным плеером.",
-        "website": "https://github.com/X1whey/anixart",
+        "website": "https://github.com/X1whey/aninami",
         "tintColor": "#F04E5C",
         "apps": [
             {

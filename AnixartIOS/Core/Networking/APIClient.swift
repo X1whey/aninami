@@ -71,13 +71,20 @@ struct APIClient {
         return try await post(path, body: data, query: query, token: token)
     }
 
-    func postForm<T: Decodable>(_ path: String, fields: [String: String]) async throws -> T {
+    /// POST с телом application/x-www-form-urlencoded: так работают ручки auth/*.
+    func postForm<T: Decodable>(_ path: String, fields: [String: String], extraHeaders: [String: String] = [:]) async throws -> T {
         var request = try makeRequest(path, method: "POST", query: [])
-        var components = URLComponents()
-        components.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
-        request.httpBody = components.percentEncodedQuery?.data(using: .utf8)
+        let body = fields.map { key, value in
+            let k = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key
+            let v = value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? value
+            return "\(k)=\(v)"
+        }.joined(separator: "&")
+        print("[Aninami] POST \(path) form, \(body.count) bytes")
+        request.httpBody = body.data(using: .utf8)
         request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        for (key, value) in extraHeaders { request.setValue(value, forHTTPHeaderField: key) }
         let data = try await executeData(request)
+        print("[Aninami] \(path) -> \(String(data: data, encoding: .utf8) ?? "<binary>")")
         return try APIClient.decode(T.self, from: data)
     }
 
