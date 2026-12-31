@@ -16,6 +16,13 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.0.19",
+          "date": "2026-12-31T19:19:30Z",
+          "localizedDescription": "Сборка 19 от 2026-12-31",
+          "downloadURL": "https://github.com/X1whey/anixart/releases/latest/download/Anixart.ipa",
+          "size": 520003
+        },
+        {
           "version": "1.0.9",
           "date": "2026-12-31T18:20:41Z",
           "localizedDescription": "Сборка 9 от 2026-12-31",
