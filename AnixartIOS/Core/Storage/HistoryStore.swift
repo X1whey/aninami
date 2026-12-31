@@ -17,8 +17,7 @@ struct HistoryEntry: Codable, Identifiable, Hashable {
     var id: String { "\(releaseID)-\(typeID)-\(sourceID)-\(position)" }
 
     var posterURL: URL? {
-        guard let poster, !poster.isEmpty else { return nil }
-        return URL(string: poster)
+        PosterURL.make(poster)
     }
 }
 
@@ -54,6 +53,20 @@ final class HistoryStore: ObservableObject {
 
     func latest(for releaseID: Int) -> HistoryEntry? {
         entries.first { $0.releaseID == releaseID }
+    }
+
+    func entries(for releaseID: Int) -> [HistoryEntry] {
+        entries.filter { $0.releaseID == releaseID }
+    }
+
+    func remove(at offsets: IndexSet) {
+        entries.remove(atOffsets: offsets)
+        save()
+    }
+
+    func removeAll() {
+        entries.removeAll()
+        save()
     }
 
     private func load() {

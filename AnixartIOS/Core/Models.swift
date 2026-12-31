@@ -48,8 +48,7 @@ struct Release: Decodable, Identifiable, Hashable {
     }
 
     var posterURL: URL? {
-        guard let image, !image.isEmpty else { return nil }
-        return URL(string: image)
+        PosterURL.make(image)
     }
 
     var genreList: [String] {
@@ -119,26 +118,56 @@ struct EpisodeTarget: Decodable, Hashable {
     let name: String?
     let position: Int?
     let isWatched: Bool?
+
+    /// Ссылка для плеера: у Kodik та же рабочая логика, что и в вебе, — без query-подписи.
+    var playableURLString: String? {
+        guard let url, !url.isEmpty else { return nil }
+        if url.lowercased().contains("kodik") {
+            return url.components(separatedBy: "?").first
+        }
+        return url
+    }
+}
+
+/// Постеры Anixart лежат на s.anixmirai.com, который напрямую не открывается:
+/// адрес собирается и проксируется через images.weserv.nl, как в рабочем anixart-web.
+enum PosterURL {
+    static func make(_ raw: String?) -> URL? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let full = raw.hasPrefix("http") ? raw : "https://s.anixmirai.com/posters/\(raw).jpg"
+        var stripped = full
+        if stripped.hasPrefix("https://") { stripped.removeFirst(8) }
+        else if stripped.hasPrefix("http://") { stripped.removeFirst(7) }
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        let encoded = stripped.addingPercentEncoding(withAllowedCharacters: allowed) ?? stripped
+        return URL(string: "https://images.weserv.nl/?url=" + encoded)
+    }
 }
 
 struct Profile: Decodable, Identifiable, Hashable {
     let id: Int?
     let login: String?
     let name: String?
+    let nickname: String?
     let avatar: String?
+    let avatarOriginal: String?
     let privilegesLevel: Int?
     let ratingScore: Int?
     let isSponsor: Bool?
     let isBanned: Bool?
 
     var avatarURL: URL? {
-        guard let avatar, !avatar.isEmpty else { return nil }
-        return URL(string: avatar)
+        for value in [avatarOriginal, avatar] {
+            if let value, !value.isEmpty { return URL(string: value) }
+        }
+        return nil
     }
 
     var displayName: String {
-        if let name, !name.isEmpty { return name }
-        return login ?? "Аккаунт Anixart"
+        for value in [name, login, nickname] {
+            if let value, !value.isEmpty { return value }
+        }
+        return "Аккаунт Aninami"
     }
 }
 
