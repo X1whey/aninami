@@ -6,7 +6,7 @@ Aninami — нативное приложение для iPhone: каталог 
 
 ## API
 
-Все ручки взяты из проверенного рабочего веба [X1whey/anixart-web](https://github.com/X1whey/anixart-web) (`js/app.js`):
+Все ручки взяты из проверенного рабочего веба [X1whey/anixart-web](https://github.com/X1whey/anixart-web) (`js/app.js` и страница проверки `check/`):
 
 - каталог: `POST filter/{page}` с `{sort}` (1 популярное, 3 рейтинг, 4 новинки, 5 обновления);
 - поиск: `POST search/releases/{page}` с `{query}` -> `content`;
@@ -14,7 +14,8 @@ Aninami — нативное приложение для iPhone: каталог 
 - озвучки, источники, серии: `episode/{rid}`, `episode/{rid}/{tid}`, `episode/{rid}/{tid}/{sid}`;
 - видео: `episode/target/{rid}/{sid}/{pos}` -> `episode` (у Kodik ссылка без query);
 - избранное: `GET favorite/all/{page}`, `POST favorite/add` и `favorite/remove` с `{release_id}`;
-- вход: `POST auth/signIn` с JSON `{login, password}` -> `token`;
+- вход: `POST auth/signIn` form-urlencoded `{login, password}` -> `profileToken.token`;
+- регистрация: `POST auth/signUp` form-urlencoded `{login, email, password}` с заголовком `X-Long-Code: 1` -> `hash`; `POST auth/verify` `{login, email, password, hash, code}` -> токен; `POST auth/resend` тем же набором; `POST auth/checkLogin` `{login}` -> `available`, `suggestedLogins`;
 - профиль: `GET profile/info` -> `profile` или объект в корне;
 - постеры: `s.anixmirai.com/posters/{image}.jpg` через прокси `images.weserv.nl`.
 
@@ -24,7 +25,7 @@ Aninami — нативное приложение для iPhone: каталог 
 
 GitHub Actions собирает приложение на macOS 15 с Xcode 26.x, публикует `Aninami.ipa` в Releases и обновляет `apps.json` для LiveContainer.
 
-Источник для LiveContainer: `https://raw.githubusercontent.com/X1whey/anixart/main/apps.json`.
+Источник для LiveContainer: `https://raw.githubusercontent.com/X1whey/aninami/main/apps.json`.
 
 ## Структура
 
