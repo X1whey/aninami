@@ -40,7 +40,7 @@ struct RootView: View {
             Tab("Лента", systemImage: "newspaper.fill", value: AppTab.feed) {
                 NavigationStack { FeedView().appDestinations() }
             }
-            Tab(role: .search) {
+            Tab(value: AppTab.search, role: .search) {
                 NavigationStack {
                     SearchView(query: $searchQuery, showsField: false)
                         .appDestinations()
