@@ -143,15 +143,20 @@ struct ThemeBackground: View {
 
 // MARK: - Жидкое стекло
 
+@available(iOS 26.0, *)
+private func makeGlass(tint: Color?, interactive: Bool) -> Glass {
+    var glass: Glass = .regular
+    if let tint { glass = glass.tint(tint) }
+    if interactive { glass = glass.interactive() }
+    return glass
+}
+
 extension View {
     /// Стеклянная поверхность: Liquid Glass на iOS 26, материал на старых версиях.
     @ViewBuilder
     func glassSurface(cornerRadius: CGFloat = 20, tint: Color? = nil, interactive: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
-            var glass: Glass = .regular
-            if let tint { glass = glass.tint(tint) }
-            if interactive { glass = glass.interactive() }
-            self.glassEffect(glass, in: .rect(cornerRadius: cornerRadius))
+            self.glassEffect(makeGlass(tint: tint, interactive: interactive), in: .rect(cornerRadius: cornerRadius))
         } else {
             self
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -165,10 +170,7 @@ extension View {
     @ViewBuilder
     func glassCapsule(tint: Color? = nil, interactive: Bool = true) -> some View {
         if #available(iOS 26.0, *) {
-            var glass: Glass = .regular
-            if let tint { glass = glass.tint(tint) }
-            if interactive { glass = glass.interactive() }
-            self.glassEffect(glass, in: .capsule)
+            self.glassEffect(makeGlass(tint: tint, interactive: interactive), in: .capsule)
         } else {
             self
                 .background(.ultraThinMaterial, in: Capsule())
