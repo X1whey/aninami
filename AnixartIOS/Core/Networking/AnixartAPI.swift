@@ -109,31 +109,58 @@ struct AnixartAPI {
         try response.check()
     }
 
-    // MARK: - Аккаунт (как в anixart-web: POST JSON auth/signIn {login, password})
+    // MARK: - Аккаунт (ручки auth/* — POST application/x-www-form-urlencoded, как на проверенной странице anixart-web/check)
 
     func signIn(login: String, password: String) async throws -> String {
-        struct Body: Encodable {
-            let login: String
-            let password: String
-        }
-        let response: SignInEnvelope = try await client.postJSON(
-            "auth/signIn", body: Body(login: login, password: password)
+        let response: SignInEnvelope = try await client.postForm(
+            "auth/signIn", fields: ["login": login, "password": password]
         )
-        if let code = response.code, code != 0 {
-            let message: String
-            switch code {
-            case 2: message = "Неверный логин."
-            case 3: message = "Неверный пароль."
-            default: message = response.detail ?? response.error ?? "Не удалось войти."
-            }
-            throw NSError(domain: "AninamiAuth", code: code, userInfo: [NSLocalizedDescriptionKey: message])
-        }
-        if let token = response.token, !token.isEmpty { return token }
+        if let code = response.code, code != 0 { throw AuthError(code: code, isSignIn: true) }
         if let token = response.profileToken?.token, !token.isEmpty { return token }
-        if let message = response.detail ?? response.error, !message.isEmpty {
-            throw NSError(domain: "AninamiAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: message])
-        }
+        if let token = response.token, !token.isEmpty { return token }
         throw APIError.missingToken
+    }
+
+    func checkLogin(_ login: String) async throws -> CheckLoginResult {
+        let response: CheckLoginEnvelope = try await client.postForm("auth/checkLogin", fields: ["login": login])
+        if let code = response.code, code != 0 { throw AuthError(code: code) }
+        return CheckLoginResult(
+            available: response.available ?? false,
+            suggested: response.suggestedLogins ?? []
+        )
+    }
+
+    /// Запрос на регистрацию: сервер отправляет код на почту и возвращает hash для verify.
+    func signUp(login: String, email: String, password: String) async throws -> SignUpResult {
+        let response: SignUpEnvelope = try await client.postForm(
+            "auth/signUp",
+            fields: ["login": login, "email": email, "password": password],
+            extraHeaders: ["X-Long-Code": "1"]
+        )
+        if let code = response.code, code != 0 { throw AuthError(code: code) }
+        guard let hash = response.hash, !hash.isEmpty else { throw APIError.invalidResponse }
+        return SignUpResult(hash: hash, codeLength: response.codeLength ?? 0)
+    }
+
+    /// Подтверждение кода из письма: при успехе сервер сразу возвращает токен.
+    func verify(login: String, email: String, password: String, hash: String, code: String) async throws -> String {
+        let response: SignInEnvelope = try await client.postForm(
+            "auth/verify",
+            fields: ["login": login, "email": email, "password": password, "hash": hash, "code": code]
+        )
+        if let code = response.code, code != 0 { throw AuthError(code: code) }
+        if let token = response.profileToken?.token, !token.isEmpty { return token }
+        if let token = response.token, !token.isEmpty { return token }
+        throw APIError.missingToken
+    }
+
+    func resendCode(login: String, email: String, password: String, hash: String) async throws {
+        let response: CodeOnly = try await client.postForm(
+            "auth/resend",
+            fields: ["login": login, "email": email, "password": password, "hash": hash],
+            extraHeaders: ["X-Long-Code": "1"]
+        )
+        try response.check()
     }
 
     /// profile/info -> profile или сам объект профиля в корне (в anixart-web: d.profile || d).
@@ -216,6 +243,50 @@ private struct CodeOnly: Decodable {
     func check() throws {
         if let code, code != 0 { throw APIError.apiCode(code) }
     }
+}
+
+struct AuthError: LocalizedError {
+    let code: Int
+    var isSignIn: Bool = false
+
+    var errorDescription: String? {
+        switch code {
+        case 2: return isSignIn ? "Неверный логин или почта." : "Неверный логин."
+        case 3: return isSignIn ? "Неверный пароль." : "Эта почта не подходит."
+        case 4: return "Пароль слишком короткий или содержит недопустимые символы."
+        case 5: return "Этот никнейм уже занят."
+        case 6: return "Эта почта уже занята."
+        case 7: return "Неверный код из письма."
+        case 8: return "Код больше не действует. Запроси новый."
+        case 9: return "Запрос устарел. Начни регистрацию заново."
+        case 10: return "Эта почта не принимается, попробуй другую."
+        case 11: return "Слишком много регистраций с этого устройства."
+        case 401: return "Нужно войти в аккаунт."
+        default: return "Сервер вернул код \(code)."
+        }
+    }
+}
+
+struct CheckLoginResult {
+    let available: Bool
+    let suggested: [String]
+}
+
+struct SignUpResult {
+    let hash: String
+    let codeLength: Int
+}
+
+private struct CheckLoginEnvelope: Decodable {
+    let code: Int?
+    let available: Bool?
+    let suggestedLogins: [String]?
+}
+
+private struct SignUpEnvelope: Decodable {
+    let code: Int?
+    let hash: String?
+    let codeLength: Int?
 }
 
 private struct SignInEnvelope: Decodable {
