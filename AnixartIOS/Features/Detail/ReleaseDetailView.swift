@@ -11,6 +11,7 @@ struct PlayerRoute: Identifiable {
 
 struct ReleaseDetailView: View {
     @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var settings: SettingsStore
 
     @State private var release: Release
     @State private var types: [ReleaseType] = []
@@ -37,20 +38,24 @@ struct ReleaseDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                actionRow
-                if !release.genreList.isEmpty { genreRow }
-                descriptionBlock
-                factsBlock
-                episodeSection
+        ZStack {
+            ThemeBackground()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    header
+                    actionRow
+                    if !release.genreList.isEmpty { genreRow }
+                    descriptionBlock
+                    factsBlock
+                    episodeSection
+                }
+                .padding(.bottom, 28)
             }
-            .padding(.bottom, 28)
+            .scrollIndicators(.hidden)
         }
-        .background(Theme.background.ignoresSafeArea())
         .navigationTitle(release.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .task { await loadDetails() }
         .fullScreenCover(item: $playerRoute) { route in
             PlayerView(route: route)
@@ -61,37 +66,37 @@ struct ReleaseDetailView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 14) {
-            PosterImage(url: release.posterURL, cornerRadius: 12)
+            PosterImage(url: release.posterURL, cornerRadius: CGFloat(settings.cardCorner))
                 .frame(width: 120, height: 180)
             VStack(alignment: .leading, spacing: 6) {
                 Text(release.title)
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(Theme.text)
+                    .font(.system(size: 19, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
                 if let original = release.originalTitle {
                     Text(original)
                         .font(.system(size: 13))
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(.white.opacity(0.6))
                         .lineLimit(2)
                 }
                 if let rating = release.ratingText {
                     HStack(spacing: 4) {
                         Image(systemName: "star.fill")
                             .font(.system(size: 12))
-                            .foregroundStyle(Theme.gold)
+                            .foregroundStyle(Color(hex: 0xFFC857))
                         Text(rating)
                             .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Theme.text)
+                            .foregroundStyle(.white)
                         if let count = release.rating, count > 0 {
                             Text("(\(count))")
                                 .font(.system(size: 12))
-                                .foregroundStyle(Theme.textTertiary)
+                                .foregroundStyle(.white.opacity(0.45))
                         }
                     }
                 }
                 if let status = release.status?.name {
                     Text(status)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.accent)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(settings.theme.accent)
                 }
                 Spacer(minLength: 0)
             }
@@ -113,9 +118,19 @@ struct ReleaseDetailView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.vertical, 13)
+                .background(
+                    LinearGradient(colors: [settings.theme.accent, settings.theme.accent2],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
+                )
+                .shadow(color: settings.theme.accent.opacity(0.35), radius: 12, y: 6)
             }
+            .buttonStyle(.plain)
             .disabled(selectedSource == nil || episodes.isEmpty)
             .opacity((selectedSource == nil || episodes.isEmpty) ? 0.5 : 1)
 
@@ -124,10 +139,11 @@ struct ReleaseDetailView: View {
             } label: {
                 Image(systemName: isFavorite ? "heart.fill" : "heart")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(isFavorite ? Theme.accent : Theme.text)
-                    .frame(width: 48, height: 44)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .foregroundStyle(isFavorite ? settings.theme.accent : .white)
+                    .frame(width: 48, height: 46)
+                    .glassSurface(cornerRadius: 16, interactive: true)
             }
+            .buttonStyle(.plain)
             .disabled(favoriteBusy)
         }
         .padding(.horizontal, 16)
@@ -146,10 +162,10 @@ struct ReleaseDetailView: View {
                 ForEach(release.genreList, id: \.self) { genre in
                     Text(genre)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Theme.surface, in: Capsule())
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .glassCapsule(tint: nil, interactive: false)
                 }
             }
             .padding(.horizontal, 16)
@@ -162,15 +178,15 @@ struct ReleaseDetailView: View {
             if !text.isEmpty {
                 Text(text)
                     .font(.system(size: 14))
-                    .foregroundStyle(Theme.text.opacity(0.88))
+                    .foregroundStyle(.white.opacity(0.88))
                     .lineLimit(descriptionExpanded ? nil : 5)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
                 Button(descriptionExpanded ? "Свернуть" : "Читать далее") {
-                    withAnimation(.easeInOut(duration: 0.2)) { descriptionExpanded.toggle() }
+                    withAnimation(.smooth(duration: 0.3)) { descriptionExpanded.toggle() }
                 }
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(settings.theme.accent)
                 .padding(.horizontal, 16)
             }
         }
@@ -188,26 +204,30 @@ struct ReleaseDetailView: View {
             ("Режиссёр", release.director),
             ("Автор", release.author),
             ("Выход", release.releaseDate),
-            ("Возраст", release.ageRating)
+            ("Возраст", release.ageText)
         ].filter { $0.1 != nil && !($0.1 ?? "").isEmpty }
 
-        return VStack(spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack(alignment: .top, spacing: 12) {
-                    Text(row.0)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.textTertiary)
-                        .frame(width: 100, alignment: .leading)
-                    Text(row.1 ?? "")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.text)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        return GlassCard(cornerRadius: CGFloat(settings.cardCorner)) {
+            VStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    HStack(alignment: .top, spacing: 12) {
+                        Text(row.0)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .frame(width: 100, alignment: .leading)
+                        Text(row.1 ?? "")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.vertical, 7)
+                    if row.0 != rows.last?.0 {
+                        Divider().overlay(Color.white.opacity(0.08))
+                    }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                Divider().overlay(Theme.separator)
             }
         }
+        .padding(.horizontal, 16)
     }
 
     // MARK: - Серии
@@ -217,11 +237,11 @@ struct ReleaseDetailView: View {
             SectionTitle(text: "Озвучка и субтитры")
                 .padding(.horizontal, -16)
             if isLoadingTypes && types.isEmpty {
-                ProgressView().tint(Theme.accent).padding(.horizontal, 16)
+                ProgressView().tint(settings.theme.accent).padding(.horizontal, 16)
             } else if types.isEmpty {
                 Text(errorText ?? "Для этого релиза нет доступных озвучек.")
                     .font(.system(size: 13))
-                    .foregroundStyle(Theme.textSecondary)
+                    .foregroundStyle(.white.opacity(0.65))
                     .padding(.horizontal, 16)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -256,11 +276,11 @@ struct ReleaseDetailView: View {
                 if let episodesError {
                     LoadStateView(message: episodesError) { Task { await reloadEpisodes() } }
                 } else if isLoadingEpisodes {
-                    ProgressView().tint(Theme.accent).padding(.horizontal, 16)
+                    ProgressView().tint(settings.theme.accent).padding(.horizontal, 16)
                 } else if episodes.isEmpty {
                     Text("Список серий пуст.")
                         .font(.system(size: 13))
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(.white.opacity(0.65))
                         .padding(.horizontal, 16)
                 } else {
                     episodeGrid
@@ -269,7 +289,7 @@ struct ReleaseDetailView: View {
             if let favoriteError {
                 Text(favoriteError)
                     .font(.system(size: 12))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(settings.theme.accent)
                     .padding(.horizontal, 16)
             }
         }
@@ -289,25 +309,29 @@ struct ReleaseDetailView: View {
                     openPlayer(position: episode.position)
                 } label: {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(watched ? Theme.accent.opacity(0.22) : Theme.surface)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(watched ? settings.theme.accent.opacity(0.28) : Color.white.opacity(0.08))
                         Text("\(episode.position)")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(watched ? Theme.accent : Theme.text)
+                            .foregroundStyle(watched ? settings.theme.accent : .white)
                         if let progress, progress > 0, !watched {
                             VStack {
                                 Spacer()
                                 GeometryReader { geo in
                                     Rectangle()
-                                        .fill(Theme.accent)
+                                        .fill(settings.theme.accent)
                                         .frame(width: geo.size.width * CGFloat(min(max(progress, 0), 1)), height: 3)
                                 }
                                 .frame(height: 3)
                             }
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     }
-                    .frame(height: 40)
+                    .frame(height: 42)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                    )
                 }
                 .buttonStyle(.plain)
             }
@@ -318,12 +342,20 @@ struct ReleaseDetailView: View {
         Button(action: action) {
             Text(text)
                 .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? .white : Theme.text)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(selected ? Theme.accent : Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 9)
+                .background(
+                    selected
+                        ? AnyShapeStyle(LinearGradient(colors: [settings.theme.accent, settings.theme.accent2],
+                                                       startPoint: .topLeading, endPoint: .bottomTrailing))
+                        : AnyShapeStyle(Color.white.opacity(0.09)),
+                    in: Capsule()
+                )
+                .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0.25 : 0.10), lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .animation(settings.animation, value: selected)
     }
 
     // MARK: - Загрузка
