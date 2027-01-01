@@ -215,7 +215,7 @@ struct DiscoverSkeleton: View {
 
 /// Карусель баннеров как в Anixart: каждая страница во всю ширину экрана,
 /// карточка 16:9 с отступами 20 по бокам, листается постранично ровно по центру.
-/// Сама перелистывается каждые 5 секунд; полоска-таймер идёт под постером.
+/// Сама перелистывается каждые 8 секунд; полоска-таймер лежит на постере.
 /// Тап открывает релиз из поля action.
 struct BannerCarousel: View {
     let banners: [HubBanner]
@@ -223,7 +223,7 @@ struct BannerCarousel: View {
     @State private var currentID: Int?
     @EnvironmentObject private var settings: SettingsStore
 
-    private let slideDuration: Double = 5
+    private let slideDuration: Double = 8
     private let sideInset: CGFloat = 20
 
     private var cardWidth: CGFloat { max(200, screenWidth - sideInset * 2) }
@@ -253,14 +253,6 @@ struct BannerCarousel: View {
         }
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $currentID)
-        .overlay(alignment: .top) {
-            if banners.count > 1 {
-                BannerTimerBar(key: currentID, duration: slideDuration)
-                    .frame(width: cardWidth - 24)
-                    .padding(.top, posterHeight - 13)
-                    .allowsHitTesting(false)
-            }
-        }
         .onAppear {
             if currentID == nil { currentID = banners.first?.id }
         }
@@ -296,6 +288,14 @@ struct BannerCarousel: View {
             .frame(width: cardWidth, height: posterHeight)
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: CGFloat(settings.cardCorner) + 4, style: .continuous))
+            .overlay(alignment: .bottom) {
+                if banners.count > 1 {
+                    BannerTimerBar(active: currentID == banner.id, duration: slideDuration)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 10)
+                        .allowsHitTesting(false)
+                }
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 if let title = banner.title, !title.isEmpty {
@@ -319,10 +319,10 @@ struct BannerCarousel: View {
     }
 }
 
-/// Полоска-таймер под постером текущего баннера. Свой маленький View, чтобы
-/// пятисекундная анимация не перерисовывала всю карусель.
+/// Полоска-таймер внизу постера. Лежит в самой карточке, поэтому уезжает
+/// вместе с баннером при прокрутке. Анимируется только у активного баннера.
 private struct BannerTimerBar: View {
-    let key: Int?
+    let active: Bool
     let duration: Double
     @State private var progress: CGFloat = 0
 
@@ -336,8 +336,13 @@ private struct BannerTimerBar: View {
             }
         }
         .frame(height: 3)
-        .onAppear { run() }
-        .onChange(of: key) { _, _ in run() }
+        .opacity(active ? 1 : 0)
+        .onAppear {
+            if active { run() }
+        }
+        .onChange(of: active) { _, isOn in
+            if isOn { run() } else { progress = 0 }
+        }
     }
 
     private func run() {
