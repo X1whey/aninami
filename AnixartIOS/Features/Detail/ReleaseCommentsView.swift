@@ -204,7 +204,7 @@ private struct CommentRow: View {
     let comment: ReleaseCommentItem
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var settings: SettingsStore
-    @State private var voted = false
+    @State private var liked = false
     @State private var voteCount = 0
     @State private var voting = false
     @State private var hint: String?
@@ -235,25 +235,25 @@ private struct CommentRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 14) {
                     Button {
-                        Task { await toggleVote() }
+                        Task { await toggleLike() }
                     } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: voted ? "hand.thumbsup.fill" : "hand.thumbsup")
+                            Image(systemName: liked ? "hand.thumbsup.fill" : "hand.thumbsup")
                                 .font(.system(size: 12, weight: .semibold))
                             Text("\(voteCount)")
                                 .font(.system(size: 12, weight: .semibold))
                                 .contentTransition(.numericText())
                         }
-                        .foregroundStyle(voted ? settings.theme.accent : .white.opacity(0.5))
+                        .foregroundStyle(liked ? settings.theme.accent : .white.opacity(0.5))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(
-                            voted ? settings.theme.accent.opacity(0.16) : Color.white.opacity(0.06),
+                            liked ? settings.theme.accent.opacity(0.16) : Color.white.opacity(0.06),
                             in: Capsule()
                         )
                         .scaleEffect(voting ? 0.92 : 1)
                         .animation(.smooth(duration: 0.2), value: voting)
-                        .animation(.smooth(duration: 0.2), value: voted)
+                        .animation(.smooth(duration: 0.2), value: liked)
                     }
                     .buttonStyle(.plain)
                     .disabled(voting || comment.canLike == false)
@@ -280,13 +280,13 @@ private struct CommentRow: View {
         .padding(.vertical, 12)
         .onAppear {
             if !voting {
-                voted = (comment.vote ?? 0) == 1
+                liked = (comment.vote ?? 0) == CommentVote.like
                 voteCount = comment.voteCount ?? 0
             }
         }
     }
 
-    private func toggleVote() async {
+    private func toggleLike() async {
         guard !voting else { return }
         hint = nil
         guard session.token != nil else {
@@ -294,21 +294,21 @@ private struct CommentRow: View {
             return
         }
         voting = true
-        let wasVoted = voted
+        let wasLiked = liked
         let previousCount = voteCount
-        let next = wasVoted ? 0 : 1
+        let next = wasLiked ? CommentVote.none : CommentVote.like
         withAnimation(.smooth(duration: 0.2)) {
-            voted = !wasVoted
-            voteCount = max(0, previousCount + (wasVoted ? -1 : 1))
+            liked = !wasLiked
+            voteCount = max(0, previousCount + (wasLiked ? -1 : 1))
         }
         do {
             try await api.voteComment(commentID: comment.id, vote: next)
         } catch {
             withAnimation(.smooth(duration: 0.2)) {
-                voted = wasVoted
+                liked = wasLiked
                 voteCount = previousCount
             }
-            hint = error.localizedDescription
+            hint = CommentVote.message(for: error)
         }
         voting = false
     }
