@@ -27,6 +27,8 @@ struct PlayerView: View {
     @State private var seekBoostUntil: Date?
     @State private var seekBoostSide = 0
     @State private var flashTask: Task<Void, Never>?
+    @State private var pauseBadge: String?
+    @State private var badgeTask: Task<Void, Never>?
 
     private let api = AnixartAPI()
     private let history = HistoryStore.shared
@@ -70,6 +72,7 @@ struct PlayerView: View {
         }
         .onDisappear {
             flashTask?.cancel()
+            badgeTask?.cancel()
             saveProgress()
             sendWatchedIfNeeded()
             engine.reset()
@@ -161,7 +164,7 @@ struct PlayerView: View {
     // MARK: - Панель управления
 
     /// Слой управления растянут на весь физический экран.
-    /// Верх идёт до самых краёв, низ держит безопасную зону по бокам и 8 pt от нижнего края.
+    /// Верх идёт до краёв экрана, низ держит безопасную зону по бокам и 8 pt от нижнего края.
     private var controls: some View {
         GeometryReader { geo in
             let ins = geo.safeAreaInsets
@@ -178,10 +181,7 @@ struct PlayerView: View {
                     Color.clear
                         .frame(height: fullH)
                         .contentShape(Rectangle())
-                        .onTapGesture(count: 1) {
-                            haptic += 1
-                            engine.togglePlay()
-                        }
+                        .onTapGesture(count: 1) { centerTap() }
                     Color.clear
                         .frame(width: fullW * 0.33, height: fullH)
                         .contentShape(Rectangle())
@@ -196,7 +196,7 @@ struct PlayerView: View {
                         .allowsHitTesting(false)
                     VStack(spacing: 0) {
                         topBar
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, 10)
                             .padding(.top, ins.top + 6)
                         Spacer(minLength: 0)
                         bottomPanel
@@ -216,11 +216,21 @@ struct PlayerView: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
                         .allowsHitTesting(false)
                 }
+                if let pauseBadge {
+                    Image(systemName: pauseBadge)
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(softWhite)
+                        .frame(width: 64, height: 64)
+                        .glassCapsule(tint: nil, interactive: false)
+                        .transition(.opacity.combined(with: .scale(scale: 0.82)))
+                        .allowsHitTesting(false)
+                }
             }
             .frame(width: fullW, height: fullH)
             .offset(x: -ins.leading, y: -ins.top)
             .animation(.easeOut(duration: 0.18), value: engine.showControls)
             .animation(.snappy(duration: 0.2), value: seekFlash)
+            .animation(.snappy(duration: 0.22), value: pauseBadge)
         }
     }
 
@@ -255,11 +265,24 @@ struct PlayerView: View {
         }
     }
 
+    private func centerTap() {
+        haptic += 1
+        engine.togglePlay()
+        let symbol = engine.isPlaying ? "play.fill" : "pause.fill"
+        badgeTask?.cancel()
+        pauseBadge = symbol
+        badgeTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            pauseBadge = nil
+        }
+    }
+
     // MARK: - Верх
 
     private var topBar: some View {
-        HStack(alignment: .center, spacing: 8) {
-            GlassIconButton(systemName: "chevron.left", size: 44) { close() }
+        HStack(alignment: .center, spacing: 4) {
+            backButton
             VStack(alignment: .leading, spacing: 2) {
                 Text(route.release.title)
                     .font(.system(size: 15, weight: .semibold))
@@ -275,6 +298,22 @@ struct PlayerView: View {
             speedButton
             fillButton
         }
+    }
+
+    private var backButton: some View {
+        Button {
+            haptic += 1
+            close()
+        } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(softWhite)
+                .frame(width: 44, height: 44)
+                .glassCapsule(tint: nil, interactive: true)
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PlayerPressStyle())
     }
 
     private var qualityButton: some View {
@@ -293,6 +332,8 @@ struct PlayerView: View {
                 .padding(.horizontal, 4)
                 .frame(width: 44, height: 44)
                 .glassCapsule(tint: nil, interactive: true)
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
         }
     }
 
@@ -312,6 +353,8 @@ struct PlayerView: View {
                 .padding(.horizontal, 4)
                 .frame(width: 44, height: 44)
                 .glassCapsule(tint: nil, interactive: true)
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
         }
     }
 
@@ -325,6 +368,8 @@ struct PlayerView: View {
                 .foregroundStyle(softWhite)
                 .frame(width: 44, height: 44)
                 .glassCapsule(tint: nil, interactive: true)
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
         }
         .buttonStyle(PlayerPressStyle())
     }
@@ -359,6 +404,7 @@ struct PlayerView: View {
 
             HStack(spacing: 0) {
                 pauseButton
+                    .padding(.leading, -4)
                 Spacer(minLength: 0)
                 episodesPill
             }
@@ -377,7 +423,7 @@ struct PlayerView: View {
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 40, height: 40)
                 .glassCapsule(tint: nil, interactive: true)
-                .frame(width: 44, height: 44)
+                .frame(width: 48, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlayerPressStyle())
