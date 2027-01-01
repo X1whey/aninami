@@ -18,8 +18,16 @@ final class PlayerEngine: NSObject, ObservableObject {
     @Published var selectedQuality: PlayableQuality?
     @Published var isPlaying = false
     @Published var isBuffering = true
-    @Published var position: Double = 0
-    @Published var duration: Double = 0
+    /// Позиция и длительность лежат отдельно: таймер каждые 0.4 с не перерисовывает весь экран.
+    let progress = PlaybackProgress()
+    var position: Double {
+        get { progress.position }
+        set { progress.position = newValue }
+    }
+    var duration: Double {
+        get { progress.duration }
+        set { progress.duration = newValue }
+    }
     @Published var showControls = true
     @Published var speed: Float = 1
     @Published var pageURL: URL?
@@ -224,4 +232,10 @@ final class PlayerEngine: NSObject, ObservableObject {
     func toggleControls() {
         showControls.toggle()
     }
+}
+
+/// Отдельный наблюдаемый объект для ползунка и времени: слушает только полоса времени.
+final class PlaybackProgress: ObservableObject {
+    @Published var position: Double = 0
+    @Published var duration: Double = 0
 }
