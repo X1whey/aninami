@@ -3,51 +3,81 @@ import WebKit
 import CryptoKit
 
 /// Вход в аккаунт Animelib через официальный OAuth (auth.lib.social -> Animelib).
+/// Открывается листом снизу как вкладка браузера: шапка с «Готово» и адресом.
 /// Пароль вводится только на сайте, приложение получает токен по PKCE.
 struct AnimelibLoginView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var errorText: String?
     @State private var status = "Загрузка страницы входа…"
     @State private var loaded = false
+    @State private var address = "auth.lib.social"
 
     var body: some View {
-        ZStack {
-            Color(.systemBackground).ignoresSafeArea()
-            VStack(spacing: 0) {
-                if let errorText {
-                    Text(errorText)
+        VStack(spacing: 0) {
+            browserBar
+            if let errorText {
+                Text(errorText)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.primary.opacity(0.7))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+            }
+            if !loaded {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text(status)
                         .font(.system(size: 13))
                         .foregroundStyle(.primary.opacity(0.7))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 8)
                 }
-                if !loaded {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text(status)
-                            .font(.system(size: 13))
-                            .foregroundStyle(.primary.opacity(0.7))
-                    }
-                    .padding(.vertical, 10)
-                }
-                AnimelibWebView(
-                    onToken: { token in
-                        AnimelibTokenStore.save(token)
-                        dismiss()
-                    },
-                    onLoaded: { loaded = true },
-                    onStatus: { status = $0 },
-                    onError: { text in
-                        errorText = text
-                        loaded = true
-                    }
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.vertical, 10)
             }
+            AnimelibWebView(
+                onToken: { token in
+                    AnimelibTokenStore.save(token)
+                    dismiss()
+                },
+                onLoaded: { loaded = true },
+                onStatus: { status = $0 },
+                onError: { text in
+                    errorText = text
+                    loaded = true
+                },
+                onAddress: { host in
+                    if let host, !host.isEmpty { address = host }
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationTitle("Вход в Animelib")
-        .navigationBarTitleDisplayMode(.inline)
+        .background(Color(.systemBackground).ignoresSafeArea())
+    }
+
+    private var browserBar: some View {
+        HStack(spacing: 8) {
+            Button("Готово") { dismiss() }
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(address)
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(.primary)
+            Spacer(minLength: 0)
+            Text("Готово")
+                .font(.system(size: 17, weight: .semibold))
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color(.systemBackground))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5)
+        }
     }
 }
 
@@ -56,6 +86,7 @@ private struct AnimelibWebView: UIViewRepresentable {
     let onLoaded: () -> Void
     let onStatus: (String) -> Void
     let onError: (String) -> Void
+    let onAddress: (String?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -106,10 +137,12 @@ private struct AnimelibWebView: UIViewRepresentable {
                 parent.onError("Не удалось открыть страницу входа.")
                 return
             }
+            parent.onAddress(url.host)
             web?.load(URLRequest(url: url))
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            parent.onAddress(webView.url?.host)
             parent.onLoaded()
         }
 
