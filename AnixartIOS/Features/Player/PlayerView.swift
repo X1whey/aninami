@@ -19,7 +19,7 @@ struct PlayerView: View {
     @State private var loadingKey = ""
     @State private var dragging = false
     @State private var dragValue: Double = 0
-    @State private var landscape = true
+    @State private var fillMode: VideoFillMode = .fit
     @State private var watchedSent = Set<String>()
     @State private var haptic = 0
 
@@ -51,6 +51,9 @@ struct PlayerView: View {
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .sensoryFeedback(.impact(weight: .light), trigger: haptic)
+        .onChange(of: engine.phase) { _, newPhase in
+            if newPhase == .playing { OrientationLock.set(.landscapeRight) }
+        }
         .task { await initialLoad() }
         .task { await trackProgress() }
         .onAppear {
@@ -111,7 +114,7 @@ struct PlayerView: View {
             }
             .padding(.horizontal, 32)
         default:
-            PlayerSurface(player: engine.player)
+            PlayerSurface(player: engine.player, mode: fillMode)
                 .ignoresSafeArea()
         }
     }
@@ -219,9 +222,9 @@ struct PlayerView: View {
                 speedMenu
                 Button {
                     haptic += 1
-                    toggleOrientation()
+                    fillMode = fillMode.next
                 } label: {
-                    Image(systemName: landscape ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    Image(systemName: fillMode.icon)
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 32, height: 32)
@@ -434,7 +437,7 @@ struct PlayerView: View {
         Task { try? await api.markWatched(releaseID: releaseID, sourceID: sourceID, position: pos) }
     }
 
-    // MARK: - Закрытие и поворот
+    // MARK: - Закрытие
 
     private func close() {
         saveProgress()
@@ -443,11 +446,6 @@ struct PlayerView: View {
         releaseAudio()
         OrientationLock.set(.portrait)
         dismiss()
-    }
-
-    private func toggleOrientation() {
-        landscape.toggle()
-        OrientationLock.set(landscape ? .landscapeRight : .portrait)
     }
 }
 
