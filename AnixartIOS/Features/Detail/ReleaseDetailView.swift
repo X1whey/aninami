@@ -10,7 +10,7 @@ struct PlayerRoute: Identifiable {
 }
 
 /// Карточка релиза как в Anixart: постер, название, кнопки списка/закладки/комментариев
-/// и кнопка «Воспроизвести». Выбор озвучки, источника и серий — на отдельном экране
+/// и кнопка «Смотреть». Выбор озвучки, источника и серий — на отдельном экране
 /// «Выберите вариант», который открывается по этой кнопке.
 struct ReleaseDetailView: View {
     @EnvironmentObject private var session: SessionStore
@@ -46,7 +46,7 @@ struct ReleaseDetailView: View {
                         isFavorite: isFavorite,
                         listBusy: listBusy,
                         favoriteBusy: favoriteBusy,
-                        playTitle: buttonTitle,
+                        playTitle: "Смотреть",
                         playEnabled: true,
                         onSelectList: { list in Task { await selectList(list) } },
                         onToggleFavorite: { Task { await toggleFavorite() } },
@@ -78,13 +78,6 @@ struct ReleaseDetailView: View {
         .navigationDestination(isPresented: $showWatch) {
             WatchOptionsView(release: release)
         }
-    }
-
-    private var buttonTitle: String {
-        if let entry = history.latest(for: release.id) {
-            return "Продолжить с \(entry.position) серии"
-        }
-        return "Воспроизвести"
     }
 
     private var genreRow: some View {
