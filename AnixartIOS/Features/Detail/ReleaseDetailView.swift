@@ -390,7 +390,7 @@ struct ReleaseDetailView: View {
         do {
             let loaded: [ReleaseEpisode]
             if source.id == AnimelibAPI.sourceID {
-                loaded = try await AnimelibAPI.episodes(title: release.title)
+                loaded = try await AnimelibAPI.episodes(title: release.title, originalTitle: release.originalTitle)
             } else {
                 loaded = try await api.episodes(releaseID: release.id, typeID: type.id, sourceID: source.id)
             }
