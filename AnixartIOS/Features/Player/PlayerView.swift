@@ -184,6 +184,7 @@ struct PlayerView: View {
                     }
                     Spacer()
                     bottomPanel
+                        .ignoresSafeArea(.container, edges: .horizontal)
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.985)))
             }
@@ -434,7 +435,7 @@ struct PlayerView: View {
                 .glassCapsule(tint: nil, interactive: true)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 6)
         .padding(.bottom, 8)
     }
 
