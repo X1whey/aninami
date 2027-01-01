@@ -79,7 +79,7 @@ private final class StreamTask: NSObject, URLSessionDataDelegate {
             if dataRequest.requestsAllDataToEndOfResource || dataRequest.requestedLength <= 0 {
                 req.setValue("bytes=\(start)-", forHTTPHeaderField: "Range")
             } else {
-                let end = start + dataRequest.requestedLength - 1
+                let end = start + Int64(dataRequest.requestedLength) - 1
                 req.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
             }
         }
@@ -125,7 +125,7 @@ private final class StreamTask: NSObject, URLSessionDataDelegate {
             }
             if let dataRequest = loadingRequest.dataRequest, !dataRequest.requestsAllDataToEndOfResource,
                dataRequest.requestedLength > 0 {
-                let end = dataRequest.requestedOffset + dataRequest.requestedLength
+                let end = dataRequest.requestedOffset + Int64(dataRequest.requestedLength)
                 if total == 0 || end > total { total = end }
             }
             info.contentLength = total
