@@ -7,9 +7,11 @@ struct ReleaseCommentItem: Decodable, Identifiable, Hashable {
     let message: String?
     let timestamp: Int?
     let vote: Int?
+    let voteCount: Int?
     let replyCount: Int?
     let isSpoiler: Bool?
     let isDeleted: Bool?
+    let canLike: Bool?
 
     var date: Date? {
         guard let timestamp, timestamp > 0 else { return nil }
@@ -37,6 +39,10 @@ private struct CommentPageEnvelope: Decodable {
 private struct CommentAddedEnvelope: Decodable {
     let code: Int?
     let comment: ReleaseCommentItem?
+}
+
+private struct CommentVoteEnvelope: Decodable {
+    let code: Int?
 }
 
 /// Ручки комментариев к релизу (ReleaseCommentApi).
@@ -67,5 +73,13 @@ extension AnixartAPI {
         )
         if let code = response.code, code != 0 { throw APIError.apiCode(code) }
         return response.comment
+    }
+
+    /// Голос за комментарий: 1 — лайк, -1 — дизлайк, 0 — снять голос.
+    func voteComment(commentID: Int, vote: Int) async throws {
+        let response: CommentVoteEnvelope = try await client.get(
+            "release/comment/vote/\(commentID)/\(vote)", token: TokenStore.read()
+        )
+        if let code = response.code, code != 0 { throw APIError.apiCode(code) }
     }
 }
