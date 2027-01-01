@@ -16,6 +16,13 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.0.104",
+          "date": "2027-01-01T05:37:08Z",
+          "localizedDescription": "Сборка 104 от 2027-01-01",
+          "downloadURL": "https://github.com/X1whey/aninami/releases/latest/download/Aninami.ipa",
+          "size": 1272528
+        },
+        {
           "version": "1.0.103",
           "date": "2027-01-01T05:32:39Z",
           "localizedDescription": "Сборка 103 от 2027-01-01",
@@ -77,13 +84,6 @@
           "localizedDescription": "Сборка 86 от 2027-01-01",
           "downloadURL": "https://github.com/X1whey/aninami/releases/latest/download/Aninami.ipa",
           "size": 1121282
-        },
-        {
-          "version": "1.0.80",
-          "date": "2027-01-01T03:45:36Z",
-          "localizedDescription": "Сборка 80 от 2027-01-01",
-          "downloadURL": "https://github.com/X1whey/aninami/releases/latest/download/Aninami.ipa",
-          "size": 1121451
         }
       ]
     }
