@@ -43,6 +43,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     private var mpvTimer: Timer?
     private var mpvBroken = false
     private var mpvEnded = false
+    private var mpvStart = Date()
 
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
@@ -236,6 +237,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         duration = 0
         position = time
         phase = .playing
+        mpvStart = Date()
         mpvView.open(
             q.url,
             headers: headers,
@@ -266,6 +268,14 @@ final class PlayerEngine: NSObject, ObservableObject {
 
     private func pollMPV() {
         guard backend == .mpv, phase == .playing else { return }
+        mpvView.drainEvents()
+        if mpvView.framesDrawn == 0 && Date().timeIntervalSince(mpvStart) > 5 {
+            mpvTimer?.invalidate()
+            mpvTimer = nil
+            isBuffering = false
+            phase = .failed("mpv: " + mpvView.debugSummary)
+            return
+        }
         if mpvView.broken {
             mpvBroken = true
             if let q = selectedQuality { startFailed(q) }
