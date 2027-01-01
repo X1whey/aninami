@@ -435,7 +435,8 @@ struct PlayerView: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.bottom, 8)
+        .padding(.bottom, 10)
+        .ignoresSafeArea(.container, edges: .bottom)
     }
 
     // MARK: - Серии и подписи
