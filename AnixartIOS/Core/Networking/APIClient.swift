@@ -11,7 +11,7 @@ enum APIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidResponse: return "Некорректный ответ сервера."
-        case .httpStatus(let code): return "Ошибка сервера: HTTP (code)."
+        case .httpStatus(let code): return "Ошибка сервера: HTTP \(code)."
         case .apiCode(let code): return "Сервер вернул код \(code)."
         case .missingToken: return "Сервер не вернул токен авторизации."
         case .emptyResponse: return "Сервер вернул пустой ответ."
