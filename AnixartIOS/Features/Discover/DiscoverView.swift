@@ -1,15 +1,11 @@
 import SwiftUI
 
 /// Вкладка «Обзор» как в Anixart: большие баннеры с автопрокруткой, плитки разделов
-/// и бесконечная лента блоков (смотрят сейчас, обсуждают, коллекции и комментарии недели).
+/// и лента блоков (смотрят сейчас, обсуждают, коллекции и комментарии недели).
 struct DiscoverView: View {
     @EnvironmentObject private var settings: SettingsStore
     @State private var hub: DiscoverHub?
     @State private var weekly: [AniCollection] = []
-    @State private var extraWatching: [[Release]] = []
-    @State private var watchingPage = 0
-    @State private var watchingDone = false
-    @State private var loadingMore = false
     @State private var isLoading = true
     @State private var isRefreshing = false
     @State private var pullArmed = true
@@ -41,30 +37,24 @@ struct DiscoverView: View {
                         } else if isLoading && hub == nil {
                             DiscoverSkeleton(bannerWidth: bannerWidth)
                         } else if let banners = hub?.interesting, !banners.isEmpty {
-                            BannerCarousel(banners: banners, cardWidth: bannerWidth)
+                            BannerCarousel(banners: banners, screenWidth: geo.size.width)
                         }
 
                         QuickTiles()
                             .padding(.horizontal, 16)
 
                         if let hub {
-                            DiscoverHubFeed(
-                                hub: hub,
-                                weeklyCollections: weekly,
-                                extraWatching: extraWatching
-                            )
-                            .transition(.opacity)
+                            DiscoverHubFeed(hub: hub, weeklyCollections: weekly)
+                                .transition(.opacity)
                         }
-
-                        footer
                     }
                     .padding(.top, 4)
                     .padding(.bottom, 120)
                     .background(ScrollOffsetReader())
                 }
                 .coordinateSpace(name: "discoverScroll")
-                .onPreferenceChange(ScrollOffsetKey.self) { minY in
-                    handlePull(minY)
+                .onPreferenceChange(ScrollOffsetKey.self) { zone in
+                    handlePull(zone)
                 }
                 .scrollIndicators(.hidden)
             }
@@ -86,34 +76,14 @@ struct DiscoverView: View {
         .task { if hub == nil { await load() } }
     }
 
-    /// Низ ленты: пока есть страницы «Смотрят сейчас», догружаем их при прокрутке вниз.
-    @ViewBuilder
-    private var footer: some View {
-        if hub != nil {
-            if loadingMore {
-                ProgressView()
-                    .tint(settings.theme.accent)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-            } else if !watchingDone {
-                Color.clear
-                    .frame(height: 1)
-                    .onAppear { Task { await loadMoreWatching() } }
-            } else {
-                Text("Вы долистали до конца")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.35))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-            }
-        }
-    }
-
     // MARK: - Загрузка
 
-    private func handlePull(_ minY: CGFloat) {
-        if minY < 10 { pullArmed = true }
-        guard minY > 70, pullArmed, !isRefreshing, !isLoading, hub != nil else { return }
+    /// Слежение за подтягиванием: сюда приходит не точный сдвиг, а зона
+    /// (0 — у верха, 55 — между порогами, 100 — пора обновлять), поэтому
+    /// вёрстка не дёргается на каждый кадр прокрутки.
+    private func handlePull(_ zone: CGFloat) {
+        if zone < 55 { pullArmed = true }
+        guard zone >= 100, pullArmed, !isRefreshing, !isLoading, hub != nil else { return }
         pullArmed = false
         Task { await refresh() }
     }
@@ -130,9 +100,6 @@ struct DiscoverView: View {
                 hub = hubValue
                 weekly = weeklyValue
             }
-            extraWatching = []
-            watchingPage = 0
-            watchingDone = false
         } catch {
             errorText = error.localizedDescription
         }
@@ -150,34 +117,11 @@ struct DiscoverView: View {
             withAnimation(.smooth(duration: 0.35)) {
                 hub = hubValue
                 weekly = weeklyValue
-                extraWatching = []
             }
-            watchingPage = 0
-            watchingDone = false
         } catch {
             errorText = error.localizedDescription
         }
         withAnimation(.smooth(duration: 0.25)) { isRefreshing = false }
-    }
-
-    private func loadMoreWatching() async {
-        guard !loadingMore, !watchingDone, hub != nil else { return }
-        loadingMore = true
-        do {
-            let page = try await api.watching(page: watchingPage)
-            if page.isEmpty {
-                watchingDone = true
-            } else {
-                withAnimation(.smooth(duration: 0.35)) {
-                    extraWatching.append(page)
-                }
-                watchingPage += 1
-                if page.count < 25 { watchingDone = true }
-            }
-        } catch {
-            // Не получилось — попробуем ещё раз при следующем появлении низа ленты.
-        }
-        loadingMore = false
     }
 }
 
@@ -188,13 +132,15 @@ private struct ScrollOffsetKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
+/// Передаёт не точный сдвиг, а зону: 0 — у верха, 55 — между 10 и 70 pt,
+/// 100 — подтянуто больше 70 pt. Preference меняется только на границах,
+/// и SwiftUI не перерисовывает ленту каждый кадр прокрутки.
 private struct ScrollOffsetReader: View {
     var body: some View {
         GeometryReader { geo in
-            Color.clear.preference(
-                key: ScrollOffsetKey.self,
-                value: geo.frame(in: .named("discoverScroll")).minY
-            )
+            let minY = geo.frame(in: .named("discoverScroll")).minY
+            let zone: CGFloat = minY < 10 ? 0 : (minY > 70 ? 100 : 55)
+            Color.clear.preference(key: ScrollOffsetKey.self, value: zone)
         }
     }
 }
