@@ -160,45 +160,56 @@ struct PlayerView: View {
 
     // MARK: - Панель управления
 
+    /// Слой управления растянут на весь физический экран: размер берётся из safe area плюс её отступы.
     private var controls: some View {
-        ZStack {
-            GeometryReader { geo in
+        GeometryReader { geo in
+            let ins = geo.safeAreaInsets
+            let fullW = geo.size.width + ins.leading + ins.trailing
+            let fullH = geo.size.height + ins.top + ins.bottom
+            ZStack {
                 Rectangle()
                     .fill(Color.black.opacity(0.001))
-                    .ignoresSafeArea()
+                    .frame(width: fullW, height: fullH)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2, coordinateSpace: .local) { loc in
-                        doubleTap(loc, width: geo.size.width)
+                        doubleTap(loc, width: fullW)
                     }
                     .onTapGesture(count: 1, coordinateSpace: .local) { loc in
-                        singleTap(loc, width: geo.size.width)
+                        singleTap(loc, width: fullW)
                     }
-            }
-            if engine.showControls {
-                scrim
-                VStack(spacing: 0) {
-                    topBar
-                    Spacer()
-                    if !engine.isBuffering {
-                        centerRow
+                if engine.showControls {
+                    scrim
+                        .frame(width: fullW, height: fullH)
+                    VStack(spacing: 0) {
+                        topBar
+                        Spacer()
+                        if !engine.isBuffering {
+                            centerRow
+                        }
+                        Spacer()
+                        bottomPanel
                     }
-                    Spacer()
-                    bottomPanel
+                    .padding(.top, ins.top)
+                    .padding(.leading, ins.leading)
+                    .padding(.trailing, ins.trailing)
+                    .frame(width: fullW, height: fullH)
+                    .transition(.opacity.combined(with: .scale(scale: 0.985)))
                 }
-                .transition(.opacity.combined(with: .scale(scale: 0.985)))
+                if let seekFlash {
+                    Text(seekFlash)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(softWhite)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .glassCapsule(tint: nil, interactive: false)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                }
             }
-            if let seekFlash {
-                Text(seekFlash)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(softWhite)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .glassCapsule(tint: nil, interactive: false)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-            }
+            .frame(width: fullW, height: fullH)
+            .offset(x: -ins.leading, y: -ins.top)
+            .animation(.spring(response: 0.34, dampingFraction: 0.86), value: engine.showControls)
+            .animation(.snappy(duration: 0.2), value: seekFlash)
         }
-        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: engine.showControls)
-        .animation(.snappy(duration: 0.2), value: seekFlash)
     }
 
     /// Мягкое затемнение сверху и снизу, чтобы текст и иконки читались на любом видео.
@@ -213,7 +224,6 @@ struct PlayerView: View {
             startPoint: .top,
             endPoint: .bottom
         )
-        .ignoresSafeArea()
         .allowsHitTesting(false)
     }
 
@@ -436,7 +446,6 @@ struct PlayerView: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 4)
-        .ignoresSafeArea(.container, edges: .bottom)
     }
 
     // MARK: - Серии и подписи
