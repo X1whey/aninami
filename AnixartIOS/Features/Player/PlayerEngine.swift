@@ -41,6 +41,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     private var attempted = Set<String>()
     private var headers: [String: String] = [:]
     private var loadToken = UUID()
+    private var lastErrorText = ""
     var onEnded: (() -> Void)?
 
     override init() {
@@ -82,6 +83,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         qualities = []
         selectedQuality = nil
         attempted = []
+        lastErrorText = ""
     }
 
     func fail(_ text: String) {
@@ -176,6 +178,7 @@ final class PlayerEngine: NSObject, ObservableObject {
                         if ds.isFinite && ds > 0 { self.duration = ds }
                     }
                 } else if it.status == .failed {
+                    self.lastErrorText = it.error?.localizedDescription ?? ""
                     self.bufferTask?.cancel()
                     self.startFailed(q)
                 }
@@ -218,7 +221,8 @@ final class PlayerEngine: NSObject, ObservableObject {
         } else {
             player.pause()
             isPlaying = false
-            fail("Не удалось воспроизвести видео.")
+            let detail = lastErrorText.isEmpty ? "" : "\n\(lastErrorText)"
+            fail("Не удалось воспроизвести видео.\(detail)")
         }
     }
 
