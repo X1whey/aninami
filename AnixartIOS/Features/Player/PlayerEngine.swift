@@ -128,6 +128,20 @@ final class PlayerEngine: NSObject, ObservableObject {
         }
     }
 
+    /// Загружает скачанную серию прямо из памяти телефона, без сети.
+    func load(localURL url: URL, startAt saved: Double) {
+        let token = UUID()
+        loadToken = token
+        reset()
+        pageURL = nil
+        proxyPort = nil
+        headers = [:]
+        let quality = PlayableQuality(id: "local", height: 0, url: url)
+        qualities = [quality]
+        phase = .loading
+        start(quality, at: saved)
+    }
+
     /// Загружает серию из плеера Animelib (прямые mp4, качество до 4К).
     func load(animelibEpisodeID: Int, startAt saved: Double, preferredTeam: String? = nil) async {
         let token = UUID()
@@ -168,7 +182,9 @@ final class PlayerEngine: NSObject, ObservableObject {
         selectedQuality = q
         attempted.insert(q.id)
         let asset: AVURLAsset
-        if let port = proxyPort, let proxied = LocalMediaProxy.url(for: q.url, port: port) {
+        if q.url.isFileURL {
+            asset = AVURLAsset(url: q.url)
+        } else if let port = proxyPort, let proxied = LocalMediaProxy.url(for: q.url, port: port) {
             asset = AVURLAsset(url: proxied)
         } else {
             asset = AVURLAsset(url: q.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
