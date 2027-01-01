@@ -371,6 +371,14 @@ struct WatchEpisodesView: View {
                     } label: {
                         Label("Снять все отметки", systemImage: "eye.slash")
                     }
+                    Button {
+                        UserDefaults.standard.removeObject(forKey: "anixart.preferredSource")
+                        askAlways = true
+                        UserDefaults.standard.set(true, forKey: "anixart.askSourceAlways")
+                        showToast("Выбор источника сброшен")
+                    } label: {
+                        Label("Сбросить источник", systemImage: "arrow.counterclockwise")
+                    }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 15, weight: .semibold))
@@ -388,8 +396,8 @@ struct WatchEpisodesView: View {
             if animelibConnected, let position = pendingAnimelibPosition,
                let episode = episodes.first(where: { $0.position == position }) {
                 pendingAnimelibPosition = nil
-                popupEpisode = episode
-                Task { await openAnimelib() }
+                popupEpisode = nil
+                Task { await openAnimelib(episode) }
             } else {
                 pendingAnimelibPosition = nil
                 if episodes.isEmpty { Task { await loadList() } }
@@ -661,24 +669,16 @@ struct WatchEpisodesView: View {
     private func episodeTapped(_ episode: ReleaseEpisode) {
         if !askAlways, let saved = UserDefaults.standard.object(forKey: "anixart.preferredSource") as? Int {
             if saved == AnimelibAPI.sourceID, animelibConnected {
-                popupEpisode = episode
-                dialogSourceID = AnimelibAPI.sourceID
-                Task { await openAnimelib() }
+                Task { await openAnimelib(episode) }
                 return
             }
             if let kodik = kodikSource, saved == kodik.id {
-                popupEpisode = episode
-                openKodik()
+                openKodik(episode)
                 return
             }
         }
-        if let kodik = kodikSource {
-            dialogSourceID = kodik.id
-        } else if animelibConnected {
-            dialogSourceID = AnimelibAPI.sourceID
-        } else {
-            dialogSourceID = nil
-        }
+        // Ничего не выбрано заранее: игрок сам выбирает источник.
+        dialogSourceID = nil
         popupEpisode = episode
     }
 
@@ -687,7 +687,8 @@ struct WatchEpisodesView: View {
         UserDefaults.standard.set(chosen, forKey: "anixart.preferredSource")
         if chosen == AnimelibAPI.sourceID {
             if animelibConnected {
-                Task { await openAnimelib() }
+                popupEpisode = nil
+                Task { await openAnimelib(episode) }
             } else {
                 pendingAnimelibPosition = episode.position
                 popupEpisode = nil
@@ -696,8 +697,7 @@ struct WatchEpisodesView: View {
             return
         }
         if let kodik = kodikSource, chosen == kodik.id {
-            popupEpisode = episode
-            openKodik()
+            openKodik(episode)
         }
     }
 
@@ -778,8 +778,8 @@ struct WatchEpisodesView: View {
         }
     }
 
-    private func openKodik() {
-        guard let episode = popupEpisode, let source = kodikSource, !episodes.isEmpty else { return }
+    private func openKodik(_ episode: ReleaseEpisode) {
+        guard let source = kodikSource, !episodes.isEmpty else { return }
         popupEpisode = nil
         playerRoute = PlayerRoute(
             release: release, type: type, source: source,
@@ -787,8 +787,8 @@ struct WatchEpisodesView: View {
         )
     }
 
-    private func openAnimelib() async {
-        guard let episode = popupEpisode, !resolving else { return }
+    private func openAnimelib(_ episode: ReleaseEpisode) async {
+        guard !resolving else { return }
         resolving = true
         do {
             let loaded = try await AnimelibAPI.episodes(title: release.title, originalTitle: release.originalTitle)
