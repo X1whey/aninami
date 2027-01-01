@@ -26,6 +26,9 @@ struct ReleaseDetailView: View {
     @State private var isFavorite: Bool
     @State private var favoriteBusy = false
     @State private var favoriteError: String?
+    @State private var listStatus: Int?
+    @State private var listBusy = false
+    @State private var showComments = false
     @State private var descriptionExpanded = false
     @State private var playerRoute: PlayerRoute?
 
@@ -35,6 +38,7 @@ struct ReleaseDetailView: View {
     init(initial: Release) {
         _release = State(initialValue: initial)
         _isFavorite = State(initialValue: initial.isFavorite ?? false)
+        _listStatus = State(initialValue: initial.profileListStatus)
     }
 
     var body: some View {
@@ -42,118 +46,52 @@ struct ReleaseDetailView: View {
             ThemeBackground()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    header
-                    actionRow
+                    ReleaseHero(
+                        release: release,
+                        listStatus: listStatus,
+                        isFavorite: isFavorite,
+                        listBusy: listBusy,
+                        favoriteBusy: favoriteBusy,
+                        playTitle: buttonTitle,
+                        playEnabled: selectedSource != nil && !episodes.isEmpty,
+                        onSelectList: { list in Task { await selectList(list) } },
+                        onToggleFavorite: { Task { await toggleFavorite() } },
+                        onComments: { showComments = true },
+                        onPlay: { startWatching() }
+                    )
+                    if let favoriteError {
+                        Text(favoriteError)
+                            .font(.system(size: 12))
+                            .foregroundStyle(settings.theme.accent)
+                            .padding(.horizontal, 16)
+                    }
                     if !release.genreList.isEmpty { genreRow }
                     descriptionBlock
                     factsBlock
                     episodeSection
                 }
+                .padding(.top, 4)
                 .padding(.bottom, 28)
             }
             .scrollIndicators(.hidden)
         }
-        .navigationTitle(release.title)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .task { await loadDetails() }
+        .navigationDestination(isPresented: $showComments) {
+            ReleaseCommentsView(releaseID: release.id, releaseTitle: release.title)
+        }
         .fullScreenCover(item: $playerRoute) { route in
             PlayerView(route: route)
         }
-    }
-
-    // MARK: - Заголовок
-
-    private var header: some View {
-        HStack(alignment: .top, spacing: 14) {
-            PosterImage(url: release.posterURL, cornerRadius: CGFloat(settings.cardCorner))
-                .frame(width: 120, height: 180)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(release.title)
-                    .font(.system(size: 19, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                if let original = release.originalTitle {
-                    Text(original)
-                        .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.6))
-                        .lineLimit(2)
-                }
-                if let rating = release.ratingText {
-                    HStack(spacing: 4) {
-                        Image(systemName: "star.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color(hex: 0xFFC857))
-                        Text(rating)
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                        if let count = release.rating, count > 0 {
-                            Text("(\(count))")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.white.opacity(0.45))
-                        }
-                    }
-                }
-                if let status = release.status?.name {
-                    Text(status)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(settings.theme.accent)
-                }
-                Spacer(minLength: 0)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-    }
-
-    private var actionRow: some View {
-        HStack(spacing: 10) {
-            Button {
-                startWatching()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "play.fill")
-                    Text(buttonTitle)
-                }
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 13)
-                .background(
-                    LinearGradient(colors: [settings.theme.accent, settings.theme.accent2],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
-                )
-                .shadow(color: settings.theme.accent.opacity(0.35), radius: 12, y: 6)
-            }
-            .buttonStyle(.plain)
-            .disabled(selectedSource == nil || episodes.isEmpty)
-            .opacity((selectedSource == nil || episodes.isEmpty) ? 0.5 : 1)
-
-            Button {
-                Task { await toggleFavorite() }
-            } label: {
-                Image(systemName: isFavorite ? "heart.fill" : "heart")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(isFavorite ? settings.theme.accent : .white)
-                    .frame(width: 48, height: 46)
-                    .glassSurface(cornerRadius: 16, interactive: true)
-            }
-            .buttonStyle(.plain)
-            .disabled(favoriteBusy)
-        }
-        .padding(.horizontal, 16)
     }
 
     private var buttonTitle: String {
         if let entry = history.latest(for: release.id) {
             return "Продолжить с \(entry.position) серии"
         }
-        return "Смотреть"
+        return "Воспроизвести"
     }
 
     private var genreRow: some View {
@@ -286,12 +224,6 @@ struct ReleaseDetailView: View {
                     episodeGrid
                 }
             }
-            if let favoriteError {
-                Text(favoriteError)
-                    .font(.system(size: 12))
-                    .foregroundStyle(settings.theme.accent)
-                    .padding(.horizontal, 16)
-            }
         }
         .padding(.horizontal, 16)
     }
@@ -368,6 +300,7 @@ struct ReleaseDetailView: View {
             async let loadedTypes = api.types(releaseID: release.id)
             release = try await fullRelease
             isFavorite = release.isFavorite ?? isFavorite
+            listStatus = release.profileListStatus
             types = try await loadedTypes
             if let first = types.first {
                 await selectType(first)
@@ -424,6 +357,35 @@ struct ReleaseDetailView: View {
         isLoadingEpisodes = false
     }
 
+    // MARK: - Список и избранное
+
+    private func selectList(_ list: BookmarkList?) async {
+        guard !listBusy else { return }
+        favoriteError = nil
+        guard session.token != nil else {
+            favoriteError = "Войдите в аккаунт, чтобы сохранять в списки."
+            return
+        }
+        listBusy = true
+        do {
+            if let list {
+                if listStatus == list.rawValue {
+                    try await api.removeFromList(status: list.rawValue, releaseID: release.id)
+                    listStatus = nil
+                } else {
+                    try await api.addToList(status: list.rawValue, releaseID: release.id)
+                    listStatus = list.rawValue
+                }
+            } else if let current = listStatus {
+                try await api.removeFromList(status: current, releaseID: release.id)
+                listStatus = nil
+            }
+        } catch {
+            favoriteError = error.localizedDescription
+        }
+        listBusy = false
+    }
+
     private func toggleFavorite() async {
         guard !favoriteBusy else { return }
         favoriteBusy = true
@@ -456,6 +418,8 @@ struct ReleaseDetailView: View {
         } else {
             position = episodes[0].position
         }
+        _ = type
+        _ = source
         openPlayer(position: position)
     }
 
