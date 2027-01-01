@@ -160,40 +160,51 @@ struct PlayerView: View {
 
     // MARK: - Панель управления
 
-    /// Слой управления растянут на весь физический экран: размер берётся из safe area плюс её отступы.
+    /// Слой управления растянут на весь физический экран.
+    /// Верх идёт до самых краёв, низ держит безопасную зону по бокам и 8 pt от нижнего края.
     private var controls: some View {
         GeometryReader { geo in
             let ins = geo.safeAreaInsets
             let fullW = geo.size.width + ins.leading + ins.trailing
             let fullH = geo.size.height + ins.top + ins.bottom
             ZStack {
-                Rectangle()
-                    .fill(Color.black.opacity(0.001))
-                    .frame(width: fullW, height: fullH)
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2, coordinateSpace: .local) { loc in
-                        doubleTap(loc, width: fullW)
-                    }
-                    .onTapGesture(count: 1, coordinateSpace: .local) { loc in
-                        singleTap(loc, width: fullW)
-                    }
+                // Зоны тапа: центр — пауза сразу, бока — двойной тап ±10 с и одиночный тап меню.
+                HStack(spacing: 0) {
+                    Color.clear
+                        .frame(width: fullW * 0.33, height: fullH)
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) { seek(-1) }
+                        .onTapGesture(count: 1) { engine.toggleControls() }
+                    Color.clear
+                        .frame(height: fullH)
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 1) {
+                            haptic += 1
+                            engine.togglePlay()
+                        }
+                    Color.clear
+                        .frame(width: fullW * 0.33, height: fullH)
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) { seek(1) }
+                        .onTapGesture(count: 1) { engine.toggleControls() }
+                }
+                .frame(width: fullW, height: fullH)
+
                 if engine.showControls {
                     scrim
                         .frame(width: fullW, height: fullH)
+                        .allowsHitTesting(false)
                     VStack(spacing: 0) {
                         topBar
-                        Spacer()
-                        if !engine.isBuffering {
-                            centerRow
-                        }
-                        Spacer()
+                            .padding(.horizontal, 6)
+                            .padding(.top, ins.top + 6)
+                        Spacer(minLength: 0)
                         bottomPanel
+                            .padding(.leading, ins.leading + 12)
+                            .padding(.trailing, ins.trailing + 12)
                     }
-                    .padding(.top, ins.top)
-                    .padding(.leading, ins.leading)
-                    .padding(.trailing, ins.trailing)
                     .frame(width: fullW, height: fullH)
-                    .transition(.opacity.combined(with: .scale(scale: 0.985)))
+                    .transition(.opacity)
                 }
                 if let seekFlash {
                     Text(seekFlash)
@@ -203,11 +214,12 @@ struct PlayerView: View {
                         .padding(.vertical, 10)
                         .glassCapsule(tint: nil, interactive: false)
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                        .allowsHitTesting(false)
                 }
             }
             .frame(width: fullW, height: fullH)
             .offset(x: -ins.leading, y: -ins.top)
-            .animation(.spring(response: 0.34, dampingFraction: 0.86), value: engine.showControls)
+            .animation(.easeOut(duration: 0.18), value: engine.showControls)
             .animation(.snappy(duration: 0.2), value: seekFlash)
         }
     }
@@ -224,34 +236,9 @@ struct PlayerView: View {
             startPoint: .top,
             endPoint: .bottom
         )
-        .allowsHitTesting(false)
     }
 
     // MARK: - Тапы
-
-    private func zone(_ x: CGFloat, width: CGFloat) -> Int {
-        if x < width * 0.33 { return -1 }
-        if x > width * 0.67 { return 1 }
-        return 0
-    }
-
-    private func doubleTap(_ loc: CGPoint, width: CGFloat) {
-        let z = zone(loc.x, width: width)
-        if z == 0 {
-            haptic += 1
-            engine.togglePlay()
-            return
-        }
-        seek(z)
-    }
-
-    private func singleTap(_ loc: CGPoint, width: CGFloat) {
-        if let until = seekBoostUntil, until > Date(), seekBoostSide != 0, zone(loc.x, width: width) == seekBoostSide {
-            seek(seekBoostSide)
-        } else {
-            engine.toggleControls()
-        }
-    }
 
     private func seek(_ side: Int) {
         haptic += 1
@@ -271,7 +258,7 @@ struct PlayerView: View {
     // MARK: - Верх
 
     private var topBar: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 8) {
             GlassIconButton(systemName: "chevron.left", size: 44) { close() }
             VStack(alignment: .leading, spacing: 2) {
                 Text(route.release.title)
@@ -288,8 +275,6 @@ struct PlayerView: View {
             speedButton
             fillButton
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
     }
 
     private var qualityButton: some View {
@@ -344,43 +329,6 @@ struct PlayerView: View {
         .buttonStyle(PlayerPressStyle())
     }
 
-    // MARK: - Центр
-
-    private var centerRow: some View {
-        HStack(spacing: 24) {
-            roundControl("backward.end.fill", size: 56, iconSize: 20, enabled: hasPrev) { prev() }
-            Button {
-                haptic += 1
-                engine.togglePlay()
-            } label: {
-                Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(softWhite)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 80, height: 80)
-                    .glassCapsule(tint: nil, interactive: true)
-            }
-            .buttonStyle(PlayerPressStyle())
-            roundControl("forward.end.fill", size: 56, iconSize: 20, enabled: hasNext) { next() }
-        }
-    }
-
-    private func roundControl(_ icon: String, size: CGFloat, iconSize: CGFloat, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            haptic += 1
-            action()
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: iconSize, weight: .semibold))
-                .foregroundStyle(enabled ? softWhite : softWhite.opacity(0.3))
-                .frame(width: size, height: size)
-                .glassCapsule(tint: nil, interactive: enabled)
-                .contentShape(Circle())
-        }
-        .buttonStyle(PlayerPressStyle())
-        .disabled(!enabled)
-    }
-
     // MARK: - Низ
 
     private var bottomPanel: some View {
@@ -409,43 +357,64 @@ struct PlayerView: View {
                     .fixedSize()
             }
 
-            HStack {
+            HStack(spacing: 0) {
+                pauseButton
                 Spacer(minLength: 0)
-                HStack(spacing: 0) {
-                    Button {
-                        haptic += 1
-                        showEpisodes = true
-                    } label: {
-                        Image(systemName: "list.bullet")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(softWhite)
-                            .frame(width: 62, height: 40)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PlayerPressStyle())
-
-                    Rectangle()
-                        .fill(softWhite.opacity(0.2))
-                        .frame(width: 1, height: 18)
-
-                    Button {
-                        haptic += 1
-                        next()
-                    } label: {
-                        Image(systemName: "forward.end.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(hasNext ? softWhite : softWhite.opacity(0.3))
-                            .frame(width: 62, height: 40)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PlayerPressStyle())
-                    .disabled(!hasNext)
-                }
-                .glassCapsule(tint: nil, interactive: true)
+                episodesPill
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 4)
+        .padding(.bottom, 8)
+    }
+
+    private var pauseButton: some View {
+        Button {
+            haptic += 1
+            engine.togglePlay()
+        } label: {
+            Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(softWhite)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 40, height: 40)
+                .glassCapsule(tint: nil, interactive: true)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PlayerPressStyle())
+    }
+
+    private var episodesPill: some View {
+        HStack(spacing: 0) {
+            Button {
+                haptic += 1
+                showEpisodes = true
+            } label: {
+                Image(systemName: "list.bullet")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(softWhite)
+                    .frame(width: 62, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PlayerPressStyle())
+
+            Rectangle()
+                .fill(softWhite.opacity(0.2))
+                .frame(width: 1, height: 18)
+
+            Button {
+                haptic += 1
+                next()
+            } label: {
+                Image(systemName: "forward.end.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(hasNext ? softWhite : softWhite.opacity(0.3))
+                    .frame(width: 62, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PlayerPressStyle())
+            .disabled(!hasNext)
+        }
+        .glassCapsule(tint: nil, interactive: true)
     }
 
     // MARK: - Серии и подписи
@@ -458,15 +427,10 @@ struct PlayerView: View {
         episodes.map { $0.position }.sorted()
     }
 
-    private var prevPosition: Int? {
-        orderedPositions.filter { $0 < position }.last
-    }
-
     private var nextPosition: Int? {
         orderedPositions.first { $0 > position }
     }
 
-    private var hasPrev: Bool { prevPosition != nil }
     private var hasNext: Bool { nextPosition != nil }
 
     private func speedLabel(_ s: Float) -> String {
@@ -519,10 +483,6 @@ struct PlayerView: View {
 
     private func next() {
         if let p = nextPosition { go(to: p) }
-    }
-
-    private func prev() {
-        if let p = prevPosition { go(to: p) }
     }
 
     private func handleEnded() async {
