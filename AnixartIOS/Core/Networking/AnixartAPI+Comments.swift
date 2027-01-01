@@ -8,12 +8,14 @@ enum CommentVote {
     static let like = 2
 
     /// Человеческий текст ошибки голосования.
-    /// На проверке живого аккаунта сервер принимает лайк (2) и дизлайк (1),
-    /// а снятие голоса (0) отвечает кодом 1 — снять лайк через API нельзя.
+    /// На проверке живого аккаунта сервер принимает лайк (2) и дизлайк (1).
+    /// Голос снимается повторной отправкой того же голоса: сервер переключает
+    /// его сам (vote 2 при стоящем лайке -> vote 0, счётчик -1).
+    /// Vote 0 (VOTE_NONE) сервер не принимает: отвечает кодом 1.
     static func message(for error: Error) -> String {
         if case APIError.apiCode(let code) = error {
             switch code {
-            case 1: return "Сервер не принял лайк. Попробуйте ещё раз."
+            case 1: return "Сервер не принял голос. Попробуйте ещё раз."
             case 2: return "Превышен дневной лимит на отрицательные оценки."
             case 3: return "Аккаунт слишком новый: лайки пока недоступны."
             case 401: return "Сессия истекла. Войдите заново."
@@ -99,7 +101,7 @@ extension AnixartAPI {
         return response.comment
     }
 
-    /// Голос за комментарий: 2 — лайк, 1 — дизлайк, 0 — снять голос.
+    /// Голос за комментарий: 2 — лайк, 1 — дизлайк. Повторный тот же голос снимает его.
     func voteComment(commentID: Int, vote: Int) async throws {
         let response: CommentVoteEnvelope = try await client.get(
             "release/comment/vote/\(commentID)/\(vote)", token: TokenStore.read()
