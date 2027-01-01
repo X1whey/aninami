@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build Simulator + unsigned IPA
+    name: Build unsigned IPA
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -36,21 +36,6 @@ jobs:
         run: |
           xcodebuild -version
           xcodebuild -list -project AnixartIOS.xcodeproj
-
-      - name: Build for iOS Simulator
-        run: |
-          set -o pipefail
-          xcodebuild \
-            -project AnixartIOS.xcodeproj \
-            -scheme Aninami \
-            -configuration Debug \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/Simulator \
-            MARKETING_VERSION=1.0 \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
-            CODE_SIGNING_ALLOWED=NO \
-            build | tee build-simulator.log
 
       - name: Build for generic iOS device (unsigned)
         run: |
@@ -84,7 +69,6 @@ jobs:
           name: Aninami-unsigned-ipa
           path: |
             Aninami.ipa
-            build-simulator.log
             build-device.log
           if-no-files-found: error
 
@@ -120,7 +104,7 @@ jobs:
         run: |
           TAG="logs-${GITHUB_RUN_NUMBER}"
           FILES=""
-          for f in build-device.log build-simulator.log; do [ -f "$f" ] && FILES="$FILES $f"; done
+          for f in build-device.log; do [ -f "$f" ] && FILES="$FILES $f"; done
           if [ -z "$FILES" ]; then FILES="."; fi
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Logs $TAG" --notes "Failure logs"
           gh release upload "$TAG" $FILES --clobber
