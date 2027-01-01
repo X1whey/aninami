@@ -2,6 +2,7 @@ import UIKit
 import SwiftUI
 import OpenGLES
 import QuartzCore
+import Darwin
 import Mpv
 
 /// Улучшение картинки шейдерами Anime4K.
@@ -153,7 +154,7 @@ final class MPVVideoView: UIView {
         var initParams = mpv_opengl_init_params(
             get_proc_address: { (_, name) -> UnsafeMutableRawPointer? in
                 guard let name else { return nil }
-                return dlsym(RTLD_DEFAULT, name)
+                return dlsym(dlopen(nil, RTLD_NOW), name)
             },
             get_proc_address_ctx: nil
         )
@@ -175,7 +176,7 @@ final class MPVVideoView: UIView {
             guard let ctx else { return }
             let view = Unmanaged<MPVVideoView>.fromOpaque(ctx).takeUnretainedValue()
             DispatchQueue.main.async {
-                view.needsDisplay = true
+                view.setNeedsDisplay()
             }
         }, Unmanaged.passUnretained(self).toOpaque())
         glReady = true
@@ -195,7 +196,7 @@ final class MPVVideoView: UIView {
                 _ = ctx.renderbufferStorage(Int(GL_RENDERBUFFER), from: glLayer)
             }
             applyFill()
-            needsDisplay = true
+            setNeedsDisplay()
         }
     }
 
@@ -236,7 +237,7 @@ final class MPVVideoView: UIView {
             let hh = max(Int(bounds.height.rounded()), 1)
             mpv_set_property_string(h, "video-aspect-override", "\(w):\(hh)")
         }
-        needsDisplay = true
+        setNeedsDisplay()
     }
 
     // MARK: - Управление
