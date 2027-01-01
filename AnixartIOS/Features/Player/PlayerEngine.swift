@@ -2,7 +2,7 @@ import Foundation
 import AVFoundation
 import Combine
 
-/// Движок плеера: AVPlayer по умолчанию, mpv с шейдерами Anime4K при включённом улучшении.
+/// Движок плеера: AVPlayer, при включённом улучшении кадры выводит GPU (Metal).
 /// Если ссылки извлечь не удалось, отдаёт страницу источника во встроенное окно.
 @MainActor
 final class PlayerEngine: NSObject, ObservableObject {
@@ -34,16 +34,12 @@ final class PlayerEngine: NSObject, ObservableObject {
 
     let player = AVPlayer()
 
-    enum Backend { case av, mpv }
-    /// Куда выводится видео: обычный AVPlayer или mpv с шейдерами Anime4K.
+    enum Backend { case av, enhanced }
+    /// Куда выводится видео: обычный слой AVPlayer или улучшенный вывод через GPU.
     @Published var backend: Backend = .av
     /// Улучшение картинки: выкл, мягкий, сильный.
     @Published var enhance: PlayerEnhance = .off
-    let mpvView = MPVVideoView()
-    private var mpvTimer: Timer?
-    private var mpvBroken = false
-    private var mpvEnded = false
-    private var mpvStart = Date()
+    let enhancedView = EnhancedVideoView()
 
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
@@ -75,7 +71,6 @@ final class PlayerEngine: NSObject, ObservableObject {
     }
 
     deinit {
-        mpvTimer?.invalidate()
         if let t = timeObserver { player.removeTimeObserver(t) }
         if let e = endObserver { NotificationCenter.default.removeObserver(e) }
         bufferTask?.cancel()
@@ -85,10 +80,7 @@ final class PlayerEngine: NSObject, ObservableObject {
 
     func reset() {
         bufferTask?.cancel()
-        mpvTimer?.invalidate()
-        mpvTimer = nil
-        mpvEnded = false
-        mpvView.stop()
+        enhancedView.detach()
         backend = .av
         itemStatus?.invalidate()
         endObserver.map { NotificationCenter.default.removeObserver($0) }
@@ -141,33 +133,29 @@ final class PlayerEngine: NSObject, ObservableObject {
     // MARK: - Воспроизведение
 
     func start(_ q: PlayableQuality, at time: Double) {
-        if enhance != .off && !mpvBroken {
-            startMPV(q, at: time)
-        } else {
-            startAV(q, at: time)
-        }
+        startAV(q, at: time)
     }
 
-    /// Переключает улучшение картинки и перезапускает текущую серию на нужном движке.
+    /// Переключает улучшение картинки и перезапускает текущую серию с нужным выводом.
     func setEnhance(_ e: PlayerEnhance) {
         guard e != enhance else { return }
         enhance = e
         UserDefaults.standard.set(e.rawValue, forKey: "player.enhance")
-        mpvBroken = false
         if let q = selectedQuality, phase == .playing {
             start(q, at: position)
         }
     }
 
     private func startAV(_ q: PlayableQuality, at time: Double) {
-        mpvTimer?.invalidate()
-        mpvTimer = nil
-        mpvView.stop()
-        backend = .av
+        enhancedView.detach()
+        backend = enhance == .off ? .av : .enhanced
         selectedQuality = q
         attempted.insert(q.id)
         let asset = AVURLAsset(url: q.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         let item = AVPlayerItem(asset: asset)
+        if enhance != .off {
+            enhancedView.attach(to: item)
+        }
         itemStatus?.invalidate()
         isBuffering = true
         duration = 0
@@ -220,92 +208,8 @@ final class PlayerEngine: NSObject, ObservableObject {
         }
     }
 
-    // MARK: - mpv и Anime4K
-
-    private func startMPV(_ q: PlayableQuality, at time: Double) {
-        bufferTask?.cancel()
-        itemStatus?.invalidate()
-        endObserver.map { NotificationCenter.default.removeObserver($0) }
-        endObserver = nil
-        player.pause()
-        player.replaceCurrentItem(with: nil)
-        selectedQuality = q
-        attempted.insert(q.id)
-        backend = .mpv
-        mpvEnded = false
-        isBuffering = true
-        duration = 0
-        position = time
-        phase = .playing
-        mpvStart = Date()
-        mpvView.open(
-            q.url,
-            headers: headers,
-            shaders: enhance.shaderPaths(),
-            startAt: time,
-            speed: speed
-        )
-        mpvView.setPaused(false)
-        activateAudio()
-        isPlaying = true
-        mpvTimer?.invalidate()
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.pollMPV() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        mpvTimer = timer
-
-        let bt = DispatchWorkItem { [weak self] in
-            Task { @MainActor in
-                guard let self, self.selectedQuality == q, self.isBuffering, self.backend == .mpv else { return }
-                self.mpvBroken = true
-                self.startFailed(q)
-            }
-        }
-        bufferTask = bt
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: bt)
-    }
-
-    private func pollMPV() {
-        guard backend == .mpv, phase == .playing else { return }
-        mpvView.drainEvents()
-        if mpvView.framesDrawn == 0 && Date().timeIntervalSince(mpvStart) > 5 {
-            mpvTimer?.invalidate()
-            mpvTimer = nil
-            isBuffering = false
-            phase = .failed("mpv: " + mpvView.debugSummary)
-            return
-        }
-        if mpvView.broken {
-            mpvBroken = true
-            if let q = selectedQuality { startFailed(q) }
-            return
-        }
-        let pos = mpvView.position
-        if pos.isFinite { position = pos }
-        let d = mpvView.duration
-        if d.isFinite && d > 0 { duration = d }
-        if isBuffering && mpvView.trackLoaded && !mpvView.isPausedForCache {
-            bufferTask?.cancel()
-            isBuffering = false
-        } else if !isBuffering && mpvView.isPausedForCache {
-            isBuffering = true
-        }
-        if !mpvEnded && (mpvView.eofReached || (mpvView.isIdle && !mpvView.trackLoaded && (duration > 0 || pos > 0))) {
-            mpvEnded = true
-            isPlaying = false
-            showControls = true
-            onEnded?()
-        }
-    }
-
     private func startFailed(_ q: PlayableQuality) {
         isBuffering = false
-        if backend == .mpv {
-            // mpv не смог: тот же поток играем на AVPlayer, без шейдеров.
-            startAV(q, at: position)
-            return
-        }
         if let alt = qualities.first(where: { !attempted.contains($0.id) }) {
             start(alt, at: position)
         } else {
@@ -323,12 +227,7 @@ final class PlayerEngine: NSObject, ObservableObject {
 
     func play() {
         activateAudio()
-        if backend == .mpv {
-            mpvView.setPaused(false)
-            mpvView.setSpeed(speed)
-        } else {
-            player.playImmediately(atRate: speed)
-        }
+        player.playImmediately(atRate: speed)
         isPlaying = true
     }
 
@@ -340,11 +239,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     }
 
     func pause() {
-        if backend == .mpv {
-            mpvView.setPaused(true)
-        } else {
-            player.pause()
-        }
+        player.pause()
         isPlaying = false
         showControls = true
     }
@@ -357,11 +252,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         let maxValue = duration > 0 ? duration : sec
         let target = max(0, min(sec, maxValue))
         position = target
-        if backend == .mpv {
-            mpvView.seek(to: target)
-        } else {
-            player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-        }
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func skip(_ delta: Double) {
@@ -371,9 +262,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     func setSpeed(_ s: Float) {
         speed = s
         UserDefaults.standard.set(s, forKey: "player.speed")
-        if backend == .mpv {
-            mpvView.setSpeed(s)
-        } else if isPlaying {
+        if isPlaying {
             player.rate = s
         }
     }
