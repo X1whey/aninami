@@ -7,17 +7,17 @@ enum CommentVote {
     static let dislike = 1
     static let like = 2
 
-    /// Человеческий текст ошибки голосования.
-    /// На проверке живого аккаунта сервер принимает лайк (2) и дизлайк (1).
-    /// Голос снимается повторной отправкой того же голоса: сервер переключает
-    /// его сам (vote 2 при стоящем лайке -> vote 0, счётчик -1).
-    /// Vote 0 (VOTE_NONE) сервер не принимает: отвечает кодом 1.
+    /// Человеческий текст ошибки голосования и комментариев.
+    /// Проверено на живом аккаунте: голос принимается только с полным UA мобильного Anixart;
+    /// vote 2/1 работают, повторный тот же голос снимает его, vote 0 сервер не принимает.
     static func message(for error: Error) -> String {
         if case APIError.apiCode(let code) = error {
             switch code {
             case 1: return "Комментарий не найден или удалён."
             case 2: return "Превышен дневной лимит на отрицательные оценки."
             case 3: return "Аккаунт слишком новый: лайки пока недоступны."
+            case 5: return "Пустой комментарий."
+            case 6: return "Слишком длинный комментарий."
             case 401: return "Сессия истекла. Войдите заново."
             default: return "Сервер вернул код \(code)."
             }
@@ -38,6 +38,7 @@ struct ReleaseCommentItem: Decodable, Identifiable, Hashable {
     let isSpoiler: Bool?
     let isDeleted: Bool?
     let canLike: Bool?
+    let parentCommentId: Int?
 
     var date: Date? {
         guard let timestamp, timestamp > 0 else { return nil }
@@ -85,16 +86,44 @@ extension AnixartAPI {
         )
     }
 
-    /// Отправка комментария. Коды ошибок Anixart: 6 — бан, 7 — пустой текст, 8 — слишком длинный и т.п.
+    /// Ответы на комментарий (POST release/comment/replies/{commentId}/{page}).
+    func replies(commentID: Int, page: Int) async throws -> CommentPage {
+        let response: CommentPageEnvelope = try await client.post(
+            "release/comment/replies/\(commentID)/\(max(0, page))", token: TokenStore.read()
+        )
+        if let code = response.code, code != 0 { throw APIError.apiCode(code) }
+        return CommentPage(
+            content: response.content ?? [],
+            totalCount: response.totalCount ?? 0,
+            totalPageCount: response.totalPageCount ?? 1
+        )
+    }
+
+    /// Отправка комментария или ответа. Проверено на живом сервере: для ответа сервер ждёт
+    /// camelCase-поля parentCommentId и replyToProfileId (snake_case он игнорирует и делает
+    /// обычный комментарий). Коды ошибок: 5 — пустой текст, 6 — слишком длинный и т.п.
     @discardableResult
-    func addComment(releaseID: Int, message: String, spoiler: Bool = false) async throws -> ReleaseCommentItem? {
+    func addComment(
+        releaseID: Int,
+        message: String,
+        spoiler: Bool = false,
+        parentCommentID: Int? = nil,
+        replyToProfileID: Int? = nil
+    ) async throws -> ReleaseCommentItem? {
         struct Body: Encodable {
             let message: String
             let spoiler: Bool
+            let parentCommentId: Int?
+            let replyToProfileId: Int?
         }
         let response: CommentAddedEnvelope = try await client.postJSON(
             "release/comment/add/\(releaseID)",
-            body: Body(message: message, spoiler: spoiler),
+            body: Body(
+                message: message,
+                spoiler: spoiler,
+                parentCommentId: parentCommentID,
+                replyToProfileId: replyToProfileID
+            ),
             token: TokenStore.read()
         )
         if let code = response.code, code != 0 { throw APIError.apiCode(code) }
