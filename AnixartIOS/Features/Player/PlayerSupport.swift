@@ -110,7 +110,8 @@ struct WebPlayerView: UIViewRepresentable {
         private let allowed = ["kodikplayer.com", "kodik.info", "libria.fun"]
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            guard navigationAction.isMainFrame, let host = navigationAction.request.url?.host else {
+            guard navigationAction.targetFrame?.isMainFrame ?? true,
+                  let host = navigationAction.request.url?.host else {
                 decisionHandler(.allow)
                 return
             }

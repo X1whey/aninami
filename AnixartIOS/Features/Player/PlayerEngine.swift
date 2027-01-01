@@ -225,7 +225,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         let task = DispatchWorkItem { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
-                if self.isPlaying { withAnimation(.easeOut(duration: 0.25)) { self.showControls = false } }
+                if self.isPlaying { self.showControls = false }
             }
         }
         hideTask = task
@@ -233,7 +233,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     }
 
     func toggleControls() {
-        withAnimation(.easeOut(duration: 0.2)) { showControls.toggle() }
+        showControls.toggle()
         if showControls { scheduleHide() }
     }
 }
