@@ -131,18 +131,27 @@ struct EpisodeTarget: Decodable, Hashable {
     }
 }
 
-/// Постеры Anixart лежат на s.anixmirai.com, который напрямую не открывается:
-/// адрес собирается и проксируется через images.weserv.nl, как в рабочем anixart-web.
+/// Картинки Anixart: старые постеры приходят хэшем без адреса, новые — полным URL
+/// (s.anixmirai.com, s3.anixmirai.com, imgur и др.).
+/// Свои домены идут через прокси weserv, потому что s.anixmirai.com из Украины
+/// напрямую не открывается. Прокси понимает только полный URL со схемой.
+/// Остальные адреса (imgur и т.п.) weserv не берёт (404) — грузим их напрямую.
 enum PosterURL {
     static func make(_ raw: String?) -> URL? {
-        guard let raw, !raw.isEmpty else { return nil }
-        let full = raw.hasPrefix("http") ? raw : "https://s.anixmirai.com/posters/\(raw).jpg"
-        var stripped = full
-        if stripped.hasPrefix("https://") { stripped.removeFirst(8) }
-        else if stripped.hasPrefix("http://") { stripped.removeFirst(7) }
-        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        let encoded = stripped.addingPercentEncoding(withAllowedCharacters: allowed) ?? stripped
-        return URL(string: "https://images.weserv.nl/?url=" + encoded)
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let full: String
+        if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
+            full = raw
+        } else {
+            full = "https://s.anixmirai.com/posters/\(raw).jpg"
+        }
+        guard let host = URL(string: full)?.host?.lowercased() else { return nil }
+        if host.hasSuffix("anixmirai.com") {
+            let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+            let encoded = full.addingPercentEncoding(withAllowedCharacters: allowed) ?? full
+            return URL(string: "https://images.weserv.nl/?url=" + encoded)
+        }
+        return URL(string: full)
     }
 }
 
