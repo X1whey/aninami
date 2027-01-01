@@ -16,6 +16,13 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.0.53",
+          "date": "2027-01-01T01:02:16Z",
+          "localizedDescription": "Сборка 53 от 2027-01-01",
+          "downloadURL": "https://github.com/X1whey/aninami/releases/latest/download/Aninami.ipa",
+          "size": 928090
+        },
+        {
           "version": "1.0.52",
           "date": "2027-01-01T00:42:41Z",
           "localizedDescription": "Сборка 52 от 2027-01-01",
