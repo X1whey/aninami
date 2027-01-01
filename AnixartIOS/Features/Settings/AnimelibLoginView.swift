@@ -9,12 +9,12 @@ struct AnimelibLoginView: View {
 
     var body: some View {
         ZStack {
-            ThemeBackground()
+            Color(.systemBackground).ignoresSafeArea()
             VStack(spacing: 12) {
                 if let errorText {
                     Text(errorText)
                         .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(.primary.opacity(0.7))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 20)
                 }
@@ -24,12 +24,12 @@ struct AnimelibLoginView: View {
                 }, onError: { text in
                     errorText = text
                 })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea(edges: .bottom)
             }
         }
         .navigationTitle("Вход в Animelib")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
     }
 }
 
@@ -44,8 +44,9 @@ private struct AnimelibWebView: UIViewRepresentable {
         cfg.defaultWebpagePreferences.allowsContentJavaScript = true
         let web = WKWebView(frame: .zero, configuration: cfg)
         web.navigationDelegate = context.coordinator
-        web.isOpaque = false
-        web.backgroundColor = .clear
+        web.isOpaque = true
+        web.backgroundColor = .white
+        web.scrollView.backgroundColor = .white
         if let url = URL(string: "https://auth.hentaicdn.org/") {
             web.load(URLRequest(url: url))
         }
@@ -70,6 +71,10 @@ private struct AnimelibWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            parent.onError(error.localizedDescription)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             parent.onError(error.localizedDescription)
         }
 
