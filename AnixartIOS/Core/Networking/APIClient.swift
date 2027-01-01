@@ -11,7 +11,7 @@ enum APIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidResponse: return "Некорректный ответ сервера."
-        case .httpStatus(let code): return "Ошибка сервера: HTTP \(code)."
+        case .httpStatus(let code): return "Ошибка сервера: HTTP (code)."
         case .apiCode(let code): return "Сервер вернул код \(code)."
         case .missingToken: return "Сервер не вернул токен авторизации."
         case .emptyResponse: return "Сервер вернул пустой ответ."
@@ -23,7 +23,9 @@ enum APIError: LocalizedError {
 struct APIClient {
     static let baseURL = URL(string: "https://api-s.anixsekai.com/")!
     static let apiVersion = "v2"
-    static let userAgent = "Anixart/11.0"
+    // Голос за комментарий сервер принимает только с полным UA мобильного Anixart:
+    // с "Anixart/11.0" и с урезанным "AnixartApp/10.0-26090418" он отвечает code 1.
+    static let userAgent = "AnixartApp/10.0-26090418 (Android 14; SDK 34; arm64-v8a; Xiaomi 23049PCD8G; ru)"
 
     var session: URLSession = .shared
 
