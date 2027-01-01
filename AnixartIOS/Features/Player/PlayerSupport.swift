@@ -20,8 +20,8 @@ enum VideoFillMode: Int, CaseIterable {
     var icon: String {
         switch self {
         case .fit: return "arrow.down.right.and.arrow.up.left"
-        case .width: return "arrow.left.and.right"
-        case .stretch: return "arrow.up.left.and.arrow.down.right"
+        case .width: return "arrow.up.left.and.arrow.down.right"
+        case .stretch: return "arrow.left.and.right"
         }
     }
 
