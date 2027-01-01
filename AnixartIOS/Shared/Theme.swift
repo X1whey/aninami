@@ -143,43 +143,26 @@ struct ThemeBackground: View {
 
 // MARK: - Жидкое стекло
 
-@available(iOS 26.0, *)
-private func makeGlass(tint: Color?, interactive: Bool) -> Glass {
-    var glass: Glass = .regular
-    if let tint { glass = glass.tint(tint) }
-    if interactive { glass = glass.interactive() }
-    return glass
-}
-
 extension View {
-    /// Стеклянная поверхность: Liquid Glass на iOS 26, материал на старых версиях.
-    @ViewBuilder
+    /// Спокойная плашка без стекла: Liquid Glass только в системной навигации,
+    /// весь остальной контент — ровные тёмные поверхности как в Anixart.
     func glassSurface(cornerRadius: CGFloat = 20, tint: Color? = nil, interactive: Bool = false) -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(makeGlass(tint: tint, interactive: interactive), in: .rect(cornerRadius: cornerRadius))
-        } else {
-            self
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-                )
-        }
+        self
+            .background(tint ?? Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 1)
+            )
     }
 
-    @ViewBuilder
     func glassCapsule(tint: Color? = nil, interactive: Bool = true) -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(makeGlass(tint: tint, interactive: interactive), in: .capsule)
-        } else {
-            self
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-        }
+        self
+            .background(tint ?? Color.white.opacity(0.08), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
     }
 }
 
-/// Квадратная стеклянная кнопка-иконка.
+/// Квадратная кнопка-иконка.
 struct GlassIconButton: View {
     let systemName: String
     var size: CGFloat = 42
@@ -199,7 +182,7 @@ struct GlassIconButton: View {
     }
 }
 
-/// Главная акцентная кнопка (стеклянная, тонированная темой).
+/// Главная акцентная кнопка.
 struct ProminentGlassButton: View {
     let title: String
     let systemImage: String
@@ -217,10 +200,7 @@ struct ProminentGlassButton: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 13)
             .background(
-                LinearGradient(
-                    colors: [settings.theme.accent, settings.theme.accent2],
-                    startPoint: .topLeading, endPoint: .bottomTrailing
-                ),
+                settings.theme.accent,
                 in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
             .overlay(

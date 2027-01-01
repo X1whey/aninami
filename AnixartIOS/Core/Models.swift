@@ -85,11 +85,42 @@ struct Release: Decodable, Identifiable, Hashable {
 struct ReleaseType: Decodable, Identifiable, Hashable {
     let id: Int
     let name: String
+    let icon: String?
     let isSub: Bool?
     let episodesCount: Int?
+    let viewCount: Int?
     let workers: String?
     let pinned: Bool?
     let quality: Int?
+
+    var iconURL: URL? {
+        PosterURL.make(icon, width: 120)
+    }
+
+    var isSubtitles: Bool { isSub ?? false }
+
+    var episodesText: String {
+        guard let count = episodesCount, count > 0 else { return "Нет серий" }
+        return "\(count) \(Self.episodesWord(count))"
+    }
+
+    var viewsText: String? {
+        guard let viewCount, viewCount > 0 else { return nil }
+        if viewCount >= 1000 {
+            let value = Double(viewCount) / 1000
+            return value >= 100 ? "\(Int(value))K" : String(format: "%.1fK", value)
+        }
+        return "\(viewCount)"
+    }
+
+    private static func episodesWord(_ count: Int) -> String {
+        let mod100 = count % 100
+        let mod10 = count % 10
+        if mod100 >= 11 && mod100 <= 14 { return "эпизодов" }
+        if mod10 == 1 { return "эпизод" }
+        if mod10 >= 2 && mod10 <= 4 { return "эпизода" }
+        return "эпизодов"
+    }
 }
 
 struct ReleaseSource: Decodable, Identifiable, Hashable {
