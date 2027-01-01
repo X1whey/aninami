@@ -125,8 +125,11 @@ struct PlayerView: View {
 
     private var controls: some View {
         ZStack {
-            Color.black.opacity(engine.showControls ? 0.28 : 0)
+            Rectangle()
+                .fill(Color.black.opacity(engine.showControls ? 0.28 : 0.001))
                 .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { engine.togglePlay() }
                 .onTapGesture { engine.toggleControls() }
             if engine.showControls {
                 VStack(spacing: 0) {
