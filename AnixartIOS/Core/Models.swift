@@ -53,6 +53,11 @@ struct Release: Decodable, Identifiable, Hashable {
         PosterURL.make(image)
     }
 
+    /// Постер уменьшенной ширины через прокси (для маленьких плиток и каруселей).
+    func posterURL(width: Int) -> URL? {
+        PosterURL.make(image, width: width)
+    }
+
     var genreList: [String] {
         (genres ?? "")
             .split(separator: ",")
@@ -137,7 +142,8 @@ struct EpisodeTarget: Decodable, Hashable {
 /// напрямую не открывается. Прокси понимает только полный URL со схемой.
 /// Остальные адреса (imgur и т.п.) weserv не берёт (404) — грузим их напрямую.
 enum PosterURL {
-    static func make(_ raw: String?) -> URL? {
+    /// width — попросить у прокси уменьшенную картинку, чтобы не тянуть 1000 px в плитку 132 pt.
+    static func make(_ raw: String?, width: Int? = nil) -> URL? {
         guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
         let full: String
         if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
@@ -149,7 +155,9 @@ enum PosterURL {
         if host.hasSuffix("anixmirai.com") {
             let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
             let encoded = full.addingPercentEncoding(withAllowedCharacters: allowed) ?? full
-            return URL(string: "https://images.weserv.nl/?url=" + encoded)
+            var link = "https://images.weserv.nl/?url=" + encoded
+            if let width { link += "&w=\(width)" }
+            return URL(string: link)
         }
         return URL(string: full)
     }
