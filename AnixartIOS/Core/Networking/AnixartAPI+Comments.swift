@@ -13,7 +13,7 @@ enum CommentVote {
     static func message(for error: Error) -> String {
         if case APIError.apiCode(let code) = error {
             switch code {
-            case 1: return "Сервер не принимает снятие лайка (код 1). Лайк остался."
+            case 1: return "Сервер не принял лайк. Попробуйте ещё раз."
             case 2: return "Превышен дневной лимит на отрицательные оценки."
             case 3: return "Аккаунт слишком новый: лайки пока недоступны."
             case 401: return "Сессия истекла. Войдите заново."
