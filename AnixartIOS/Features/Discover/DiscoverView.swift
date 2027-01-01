@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Вкладка «Обзор» как в Anixart: большие баннеры, ряд плиток-разделов
-/// и лента блоков (смотрят сейчас, обсуждают, популярные коллекции).
+/// Вкладка «Обзор» как в Anixart: шапка с логотипом и кнопками, большие баннеры,
+/// ряд плиток-разделов и лента блоков (рекомендации, смотрят сейчас, обсуждают,
+/// коллекции недели, комментарии недели).
 struct DiscoverView: View {
     @EnvironmentObject private var settings: SettingsStore
     @State private var hub: DiscoverHub?
@@ -39,12 +40,18 @@ struct DiscoverView: View {
                 .refreshable { await load() }
             }
         }
-        .navigationTitle("Обзор")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                DiscoverLogoButton()
+            }
             ToolbarItem(placement: .topBarTrailing) {
-                ProfileAvatarButton()
+                HStack(spacing: 14) {
+                    SettingsToolbarButton()
+                    ProfileAvatarButton()
+                }
             }
         }
         .task { if hub == nil { await load() } }
@@ -134,11 +141,35 @@ private struct TileLabel: View {
 
 // MARK: - Лента блоков (discover/hub)
 
+/// Логотип в шапке обзора (карминное пламя, как маскот Anixart).
+struct DiscoverLogoButton: View {
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        Image(systemName: "flame.fill")
+            .font(.system(size: 17, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 34, height: 34)
+            .background(
+                LinearGradient(colors: [settings.theme.accent, settings.theme.accent2],
+                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                in: Circle()
+            )
+            .accessibilityLabel("Aninami")
+    }
+}
+
 struct DiscoverHubFeed: View {
     let hub: DiscoverHub
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            if let recommendations = hub.recommendations, !recommendations.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    DiscoverSectionHeader(title: "Рекомендации")
+                    PosterCarousel(releases: recommendations)
+                }
+            }
             if let watching = hub.watching, !watching.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     DiscoverSectionHeader(title: "Смотрят сейчас") {
@@ -155,14 +186,21 @@ struct DiscoverHubFeed: View {
             }
             if let collections = hub.collections, !collections.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    DiscoverSectionHeader(title: "Популярные коллекции") {
+                    DiscoverSectionHeader(title: "Коллекции недели") {
                         DiscoverScreen(title: "Коллекции") { CollectionsListView() }
                     }
                     CollectionsRow(collections: Array(collections.prefix(10)))
                 }
             }
+            if let comments = hub.comments, !comments.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    DiscoverSectionHeader(title: "Комментарии недели")
+                    CommentWeekRow(comments: comments)
+                }
+            }
             if hub.interesting?.isEmpty != false, hub.watching?.isEmpty != false,
-               hub.discussing?.isEmpty != false, hub.collections?.isEmpty != false {
+               hub.discussing?.isEmpty != false, hub.collections?.isEmpty != false,
+               hub.comments?.isEmpty != false {
                 EmptyStateView(icon: "rectangle.on.rectangle.slash", text: "Обзор сейчас пуст.")
             }
         }
@@ -324,6 +362,113 @@ struct BannerCarousel: View {
             }
             .padding(.horizontal, 20)
         }
+    }
+}
+
+// MARK: - Комментарии недели
+
+struct CommentWeekRow: View {
+    let comments: [HubComment]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(comments) { comment in
+                    if let release = comment.release {
+                        NavigationLink(value: release) {
+                            CommentCard(comment: comment, release: release)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        CommentCard(comment: comment, release: nil)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+}
+
+struct CommentCard: View {
+    let comment: HubComment
+    let release: Release?
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                avatar
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(comment.authorName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    if let date = comment.date {
+                        Text(date.formatted(.relative(presentation: .named)))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+
+            Text(comment.message ?? "")
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.88))
+                .lineLimit(4)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let release {
+                HStack(spacing: 8) {
+                    PosterImage(url: release.posterURL, cornerRadius: 6)
+                        .frame(width: 26, height: 38)
+                    Text(release.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.65))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 280, alignment: .leading)
+        .background(
+            Color.white.opacity(0.07),
+            in: RoundedRectangle(cornerRadius: CGFloat(settings.cardCorner), style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: CGFloat(settings.cardCorner), style: .continuous)
+                .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+        )
+    }
+
+    private var avatar: some View {
+        Group {
+            if let url = comment.profile?.avatarProxiedURL {
+                AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.2))) { phase in
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFill()
+                    } else {
+                        avatarPlaceholder
+                    }
+                }
+            } else {
+                avatarPlaceholder
+            }
+        }
+        .frame(width: 34, height: 34)
+        .clipShape(Circle())
+    }
+
+    private var avatarPlaceholder: some View {
+        Image(systemName: "person.fill")
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.white.opacity(0.14))
     }
 }
 
