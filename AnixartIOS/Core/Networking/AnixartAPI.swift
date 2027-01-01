@@ -85,7 +85,7 @@ struct AnixartAPI {
         try response.check()
     }
 
-    // MARK: - Избранное (как в anixart-web: POST favorite/add и favorite/remove с release_id)
+    // MARK: - Избранное (Anixart 11.3: GET favorite/add/{id} и favorite/delete/{id})
 
     func favorites(page: Int) async throws -> [Release] {
         let response: ContentEnvelope<Release> = try await client.get(
@@ -96,15 +96,15 @@ struct AnixartAPI {
     }
 
     func addFavorite(releaseID: Int) async throws {
-        let response: CodeOnly = try await client.postJSON(
-            "favorite/add", body: ReleaseIDBody(releaseID: releaseID), token: TokenStore.read()
+        let response: CodeOnly = try await client.get(
+            "favorite/add/\(releaseID)", token: TokenStore.read()
         )
         try response.check()
     }
 
     func removeFavorite(releaseID: Int) async throws {
-        let response: CodeOnly = try await client.postJSON(
-            "favorite/remove", body: ReleaseIDBody(releaseID: releaseID), token: TokenStore.read()
+        let response: CodeOnly = try await client.get(
+            "favorite/delete/\(releaseID)", token: TokenStore.read()
         )
         try response.check()
     }
