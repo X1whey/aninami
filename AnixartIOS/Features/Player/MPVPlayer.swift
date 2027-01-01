@@ -63,6 +63,8 @@ final class MPVVideoView: UIView {
     private var renderBuffer: GLuint = 0
     private var pixelSize = CGSize.zero
     private(set) var broken = false
+    private var logs: [String] = []
+    private(set) var framesDrawn = 0
 
     var fillMode: VideoFillMode = .fit {
         didSet { applyFill() }
@@ -118,7 +120,7 @@ final class MPVVideoView: UIView {
             broken = true
             return
         }
-        mpv_request_log_messages(h, "no")
+        mpv_request_log_messages(h, "info")
         mpv_set_property_string(h, "sid", "no")
         mpv_set_property_string(h, "aid", "auto")
     }
@@ -220,6 +222,7 @@ final class MPVVideoView: UIView {
         glBindFramebuffer(GLenum(GL_FRAMEBUFFER), frameBuffer)
         _ = mpv_render_context_render(rc, &params)
         ctx.presentRenderbuffer(Int(GL_RENDERBUFFER))
+        framesDrawn += 1
     }
 
     private func applyFill() {
@@ -321,6 +324,29 @@ final class MPVVideoView: UIView {
         var v: Int32 = 0
         let r = mpv_get_property(h, name, MPV_FORMAT_FLAG, &v)
         return r >= 0 && v != 0
+    }
+
+    func drainEvents() {
+        guard let h = mpv else { return }
+        while let ev = mpv_wait_event(h, 0) {
+            let id = ev.pointee.event_id
+            if id == MPV_EVENT_NONE { break }
+            if id == MPV_EVENT_LOG_MESSAGE, let d = ev.pointee.data {
+                let m = d.assumingMemoryBound(to: mpv_event_log_message.self).pointee
+                if let text = m.text {
+                    let line = String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !line.isEmpty { logs.append(line) }
+                    if logs.count > 40 { logs.removeFirst(logs.count - 40) }
+                }
+            }
+        }
+    }
+
+    var debugSummary: String {
+        let w = stringProperty("video-params/w") ?? "-"
+        let hh = stringProperty("video-params/h") ?? "-"
+        let tail = logs.suffix(4).joined(separator: " / ")
+        return "ctx=\(renderCtx != nil) gl=\(glReady) broken=\(broken) frames=\(framesDrawn) size=\(w)x\(hh) :: \(tail)"
     }
 
     var position: Double { doubleProperty("time-pos") ?? 0 }
