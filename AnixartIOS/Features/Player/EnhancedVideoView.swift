@@ -248,7 +248,7 @@ final class EnhancedVideoView: MTKView, MTKViewDelegate {
         guard let cb = queue.makeCommandBuffer() else { return }
 
         // 1. NV12 -> BGRA (BT.709, video range)
-        if let enc = cb.makeComputeEncoder() {
+        if let enc = cb.makeComputeCommandEncoder() {
             enc.setComputePipelineState(nv12)
             enc.setTexture(yTex, index: 0)
             enc.setTexture(uvTex, index: 1)
@@ -306,15 +306,13 @@ final class EnhancedVideoView: MTKView, MTKViewDelegate {
                 s.outputTexture = up
                 s.inputContentWidth = vw
                 s.inputContentHeight = vh
-                s.outputContentWidth = outW
-                s.outputContentHeight = outH
                 s.encode(commandBuffer: cb)
                 srcTex = up
             }
         }
 
         // 3. Подчёркивание контуров и вывод в окно.
-        if let enc = cb.makeComputeEncoder() {
+        if let enc = cb.makeComputeCommandEncoder() {
             enc.setComputePipelineState(fin)
             enc.setTexture(srcTex, index: 0)
             enc.setTexture(drawable.texture, index: 1)
