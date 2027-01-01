@@ -3,3 +3,4 @@ build/
 DerivedData/
 libs/
 libmpv.tar.gz
+xcframeworks/
