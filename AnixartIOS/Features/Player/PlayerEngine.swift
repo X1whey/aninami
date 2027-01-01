@@ -18,7 +18,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     @Published var selectedQuality: PlayableQuality?
     @Published var isPlaying = false
     @Published var isBuffering = true
-    /// Позиция и длительность лежат отдельно: таймер каждые 0.4 с не перерисовывает весь экран.
+    /// Позиция и длительность лежат отдельно: таймер каждые 0.25 с не перерисовывает весь экран.
     let progress = PlaybackProgress()
     var position: Double {
         get { progress.position }
@@ -45,7 +45,10 @@ final class PlayerEngine: NSObject, ObservableObject {
 
     override init() {
         super.init()
-        let interval = CMTime(seconds: 0.4, preferredTimescale: 600)
+        if let saved = UserDefaults.standard.object(forKey: "player.speed") as? Float, saved > 0 {
+            speed = saved
+        }
+        let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] t in
             guard let self else { return }
             let sec = CMTimeGetSeconds(t)
@@ -79,7 +82,6 @@ final class PlayerEngine: NSObject, ObservableObject {
         qualities = []
         selectedQuality = nil
         attempted = []
-        speed = 1
     }
 
     func fail(_ text: String) {
@@ -105,7 +107,10 @@ final class PlayerEngine: NSObject, ObservableObject {
             guard loadToken == token else { return }
             headers = stream.headers
             qualities = stream.qualities
-            let pick = stream.qualities.first(where: { $0.height <= 1080 }) ?? stream.qualities[0]
+            let preferred = UserDefaults.standard.integer(forKey: "player.height")
+            let pick = stream.qualities.first(where: { $0.height == preferred })
+                ?? stream.qualities.first(where: { $0.height <= 1080 })
+                ?? stream.qualities[0]
             start(pick, at: saved)
         } catch {
             guard loadToken == token else { return }
@@ -185,6 +190,7 @@ final class PlayerEngine: NSObject, ObservableObject {
 
     func pick(_ q: PlayableQuality) {
         guard q != selectedQuality else { return }
+        UserDefaults.standard.set(q.height, forKey: "player.height")
         start(q, at: position)
     }
 
@@ -224,6 +230,7 @@ final class PlayerEngine: NSObject, ObservableObject {
 
     func setSpeed(_ s: Float) {
         speed = s
+        UserDefaults.standard.set(s, forKey: "player.speed")
         if isPlaying { player.rate = s }
     }
 
