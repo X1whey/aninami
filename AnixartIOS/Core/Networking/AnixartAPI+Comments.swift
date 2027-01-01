@@ -1,5 +1,27 @@
 import Foundation
 
+/// Значения голоса за комментарий в Anixart (из APK: Vote.VOTE_MINUS=1, VOTE_NONE=0, VOTE_PLUS=2).
+/// Лайк — это 2, а не 1: единица означает дизлайк.
+enum CommentVote {
+    static let none = 0
+    static let dislike = 1
+    static let like = 2
+
+    /// Человеческий текст ошибки голосования.
+    static func message(for error: Error) -> String {
+        if case APIError.apiCode(let code) = error {
+            switch code {
+            case 1: return "Сервер не принял лайк. Попробуйте ещё раз."
+            case 2: return "Превышен дневной лимит на отрицательные оценки."
+            case 3: return "Аккаунт слишком новый: лайки пока недоступны."
+            case 401: return "Сессия истекла. Войдите заново."
+            default: return "Сервер вернул код \(code)."
+            }
+        }
+        return error.localizedDescription
+    }
+}
+
 /// Комментарий к релизу (release/comment/all/{id}/{page}, как в Anixart 11.3).
 struct ReleaseCommentItem: Decodable, Identifiable, Hashable {
     let id: Int
@@ -75,7 +97,7 @@ extension AnixartAPI {
         return response.comment
     }
 
-    /// Голос за комментарий: 1 — лайк, -1 — дизлайк, 0 — снять голос.
+    /// Голос за комментарий: 2 — лайк, 1 — дизлайк, 0 — снять голос.
     func voteComment(commentID: Int, vote: Int) async throws {
         let response: CommentVoteEnvelope = try await client.get(
             "release/comment/vote/\(commentID)/\(vote)", token: TokenStore.read()
