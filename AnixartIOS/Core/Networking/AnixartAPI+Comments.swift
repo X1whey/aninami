@@ -15,7 +15,7 @@ enum CommentVote {
     static func message(for error: Error) -> String {
         if case APIError.apiCode(let code) = error {
             switch code {
-            case 1: return "Сервер не принял голос. Попробуйте ещё раз."
+            case 1: return "Комментарий не найден или удалён."
             case 2: return "Превышен дневной лимит на отрицательные оценки."
             case 3: return "Аккаунт слишком новый: лайки пока недоступны."
             case 401: return "Сессия истекла. Войдите заново."
@@ -99,6 +99,20 @@ extension AnixartAPI {
         )
         if let code = response.code, code != 0 { throw APIError.apiCode(code) }
         return response.comment
+    }
+
+    /// Релиз комментария (release/comment/{id}). Нужен для карточек обзора:
+    /// в discover/hub у части комментариев release приходит числом, без названия и постера.
+    func commentRelease(commentID: Int) async throws -> Release? {
+        struct Envelope: Decodable {
+            let code: Int?
+            let release: Release?
+        }
+        let response: Envelope = try await client.get(
+            "release/comment/\(commentID)", token: TokenStore.read()
+        )
+        if let code = response.code, code != 0 { throw APIError.apiCode(code) }
+        return response.release
     }
 
     /// Голос за комментарий: 2 — лайк, 1 — дизлайк. Повторный тот же голос снимает его.
