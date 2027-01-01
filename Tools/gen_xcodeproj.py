@@ -21,17 +21,21 @@ def uid(key):
 
 def collect():
     files = []
+    resources = []
     for base, dirs, names in os.walk(os.path.join(ROOT, SRC)):
         dirs.sort()
         for n in sorted(names):
+            p = os.path.join(base, n)
+            rel = os.path.relpath(p, os.path.join(ROOT, SRC))
             if n.endswith(".swift") or n.endswith(".xcstrings"):
-                p = os.path.join(base, n)
-                files.append(os.path.relpath(p, os.path.join(ROOT, SRC)))
-    return files
+                files.append(rel)
+            elif n.endswith(".glsl"):
+                resources.append(rel)
+    return files, resources
 
 
 def main():
-    files = collect()
+    files, resources = collect()
     if not files:
         print("no Swift files")
         return 1
@@ -65,8 +69,17 @@ def main():
     out.append("\tobjectVersion = 56;")
     out.append("\tobjects = {")
     out.append("")
+    resource_build_files, resource_entries = [], []
+    for f in resources:
+        ref = uid("ref:" + f)
+        bf = uid("bf:" + f)
+        file_refs.append(f'  {ref} = {{isa = PBXFileReference; lastKnownFileType = text; path = "{f}"; sourceTree = "<group>";}};')
+        resource_build_files.append(f'  {bf} = {{isa = PBXBuildFile; fileRef = {ref};}};')
+        resource_entries.append(f"    {bf},")
+
     out.append("/* Begin PBXBuildFile section */")
     out.extend(build_files)
+    out.extend(resource_build_files)
     out.append("/* End PBXBuildFile section */")
     out.append("")
     out.append("/* Begin PBXFileReference section */")
@@ -81,7 +94,7 @@ def main():
     out.append("/* Begin PBXGroup section */")
     out.append(f'  {main_group} = {{isa = PBXGroup; children = ({src_group}, {products_group}); sourceTree = "<group>";}};')
     out.append(f'  {products_group} = {{isa = PBXGroup; children = ({product_ref}); name = Products; sourceTree = "<group>";}};')
-    out.append(f'  {src_group} = {{isa = PBXGroup; children = (' + ", ".join(uid("ref:" + f) for f in files) + f'); path = {SRC}; sourceTree = "<group>";}};')
+    out.append(f'  {src_group} = {{isa = PBXGroup; children = (' + ", ".join(uid("ref:" + f) for f in files + resources) + f'); path = {SRC}; sourceTree = "<group>";}};')
     out.append("/* End PBXGroup section */")
     out.append("")
     out.append("/* Begin PBXNativeTarget section */")
@@ -93,7 +106,9 @@ def main():
     out.append("/* End PBXProject section */")
     out.append("")
     out.append("/* Begin PBXResourcesBuildPhase section */")
-    out.append(f"  {resources_phase} = {{isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;}};")
+    out.append(f"  {resources_phase} = {{isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (")
+    out.extend(resource_entries)
+    out.append("); runOnlyForDeploymentPostprocessing = 0;};")
     out.append("/* End PBXResourcesBuildPhase section */")
     out.append("")
     out.append("/* Begin PBXSourcesBuildPhase section */")
@@ -112,6 +127,9 @@ def main():
         "GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = AnixartIOS/Info.plist; "
         "CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 1.0; "
         "ENABLE_USER_SCRIPT_SANDBOXING = YES; "
+        "FRAMEWORK_SEARCH_PATHS = \"$(SRCROOT)/libs\"; "
+        "LD_RUNPATH_SEARCH_PATHS = \"$(inherited) @executable_path/Frameworks\"; "
+        "OTHER_LDFLAGS = \"-framework Mpv\"; "
         "SWIFT_STRICT_CONCURRENCY = minimal;"
     )
     out.append(f'  {uid("cfg_target_debug")} = {{isa = XCBuildConfiguration; buildSettings = {{{target_settings} SWIFT_OPTIMIZATION_LEVEL = "-Onone";}}; name = Debug;}};')

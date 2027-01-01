@@ -1,3 +1,5 @@
 .DS_Store
 build/
 DerivedData/
+libs/
+libmpv.tar.gz
