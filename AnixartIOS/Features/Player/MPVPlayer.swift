@@ -178,7 +178,7 @@ final class MPVVideoView: UIView {
             guard let ctx else { return }
             let view = Unmanaged<MPVVideoView>.fromOpaque(ctx).takeUnretainedValue()
             DispatchQueue.main.async {
-                view.setNeedsDisplay()
+                view.renderNow()
             }
         }, Unmanaged.passUnretained(self).toOpaque())
         glReady = true
@@ -198,11 +198,16 @@ final class MPVVideoView: UIView {
                 _ = ctx.renderbufferStorage(Int(GL_RENDERBUFFER), from: glLayer)
             }
             applyFill()
-            setNeedsDisplay()
+            renderNow()
         }
     }
 
     override func draw(_ rect: CGRect) {
+        drawFrame()
+    }
+
+    /// Рисует кадр сразу: CAEAGLLayer не вызывает draw(_:) по setNeedsDisplay.
+    func renderNow() {
         drawFrame()
     }
 
@@ -240,7 +245,7 @@ final class MPVVideoView: UIView {
             let hh = max(Int(bounds.height.rounded()), 1)
             mpv_set_property_string(h, "video-aspect-override", "\(w):\(hh)")
         }
-        setNeedsDisplay()
+        renderNow()
     }
 
     // MARK: - Управление
