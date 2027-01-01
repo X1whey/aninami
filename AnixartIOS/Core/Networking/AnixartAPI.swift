@@ -85,6 +85,31 @@ struct AnixartAPI {
         try response.check()
     }
 
+    /// Отметить просмотренными все серии источника (кнопка «Все серии просмотрены»).
+    func markAllWatched(releaseID: Int, sourceID: Int) async throws {
+        let response: CodeOnly = try await client.post(
+            "episode/watch/\(releaseID)/\(sourceID)", token: TokenStore.read()
+        )
+        try response.check()
+    }
+
+    /// Снять все отметки просмотра у источника.
+    func markAllUnwatched(releaseID: Int, sourceID: Int) async throws {
+        let response: CodeOnly = try await client.post(
+            "episode/unwatch/\(releaseID)/\(sourceID)", token: TokenStore.read()
+        )
+        try response.check()
+    }
+
+    /// История добавления серий: кто, в каком источнике и когда добавил серию.
+    func episodeUpdates(releaseID: Int, page: Int) async throws -> [EpisodeUpdateItem] {
+        let response: UpdatesEnvelope = try await client.get(
+            "episode/updates/\(releaseID)/\(max(0, page))", token: TokenStore.read()
+        )
+        try response.check()
+        return response.content ?? []
+    }
+
     // MARK: - Избранное (Anixart 11.3: GET favorite/add/{id} и favorite/delete/{id})
 
     func favorites(page: Int) async throws -> [Release] {
@@ -225,6 +250,14 @@ private struct SourcesEnvelope: Decodable {
 private struct EpisodesEnvelope: Decodable {
     let code: Int?
     let episodes: [ReleaseEpisode]?
+    func check() throws {
+        if let code, code != 0 { throw APIError.apiCode(code) }
+    }
+}
+
+private struct UpdatesEnvelope: Decodable {
+    let code: Int?
+    let content: [EpisodeUpdateItem]?
     func check() throws {
         if let code, code != 0 { throw APIError.apiCode(code) }
     }
