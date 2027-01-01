@@ -5,7 +5,6 @@ import SwiftUI
 struct DiscoverHubFeed: View {
     let hub: DiscoverHub
     let weeklyCollections: [AniCollection]
-    let extraWatching: [[Release]]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -25,7 +24,9 @@ struct DiscoverHubFeed: View {
             }
             if let discussing = hub.discussing, !discussing.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    DiscoverSectionHeader(title: "Обсуждают")
+                    DiscoverSectionHeader(title: "Обсуждают") {
+                        DiscussingAllView(releases: discussing)
+                    }
                     PosterCarousel(releases: discussing)
                 }
             }
@@ -43,16 +44,36 @@ struct DiscoverHubFeed: View {
                     CommentWeekList(comments: comments)
                 }
             }
-            // Догруженные страницы «Смотрят сейчас» — лента продолжается вниз.
-            ForEach(Array(extraWatching.enumerated()), id: \.offset) { _, page in
-                PosterCarousel(releases: page)
-            }
             if hub.interesting?.isEmpty != false, hub.watching?.isEmpty != false,
                hub.discussing?.isEmpty != false, weeklyCollections.isEmpty,
                hub.comments?.isEmpty != false {
                 EmptyStateView(icon: "rectangle.on.rectangle.slash", text: "Обзор сейчас пуст.")
             }
         }
+    }
+}
+
+/// Все релизы блока «Обсуждают» (в hub их до 5, отдельной страницы в API нет).
+struct DiscussingAllView: View {
+    let releases: [Release]
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        ZStack {
+            ThemeBackground()
+            ScrollView {
+                if releases.isEmpty {
+                    EmptyStateView(icon: "bubble.left.and.bubble.right", text: "Сейчас ничего не обсуждают.")
+                } else {
+                    PosterGrid(releases: releases)
+                        .padding(.top, 8)
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
+        .navigationTitle("Обсуждают")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
     }
 }
 
@@ -86,17 +107,16 @@ extension DiscoverSectionHeader where Destination == EmptyView {
     }
 }
 
-/// Горизонтальная карусель постеров.
+/// Горизонтальная карусель постеров (ленивая: грузит только видимые плитки).
 struct PosterCarousel: View {
     let releases: [Release]
-    @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 12) {
+            LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(releases) { release in
                     NavigationLink(value: release) {
-                        PosterTile(release: release)
+                        CarouselPosterTile(release: release)
                             .frame(width: 132)
                     }
                     .buttonStyle(.plain)
@@ -104,7 +124,43 @@ struct PosterCarousel: View {
             }
             .padding(.horizontal, 16)
         }
-        .animation(settings.animation, value: releases.count)
+    }
+}
+
+/// Маленькая плитка карусели: постер просит у прокси шириной 400 px, а не 1000.
+struct CarouselPosterTile: View {
+    let release: Release
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var pressed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .topTrailing) {
+                PosterImage(url: release.posterURL(width: 400), cornerRadius: CGFloat(settings.cardCorner))
+                    .aspectRatio(2.0 / 3.0, contentMode: .fit)
+                if settings.showRatings, let rating = release.ratingText {
+                    HStack(spacing: 2) {
+                        Image(systemName: "star.fill").font(.system(size: 9))
+                        Text(rating).font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .glassCapsule(tint: nil, interactive: false)
+                    .padding(6)
+                }
+            }
+            Text(release.title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.92))
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+        }
+        .scaleEffect(pressed ? 0.96 : 1)
+        .animation(settings.animation, value: pressed)
+        .onLongPressGesture(minimumDuration: 0.01, pressing: { isPressing in
+            pressed = isPressing
+        }, perform: {})
     }
 }
 
@@ -157,21 +213,25 @@ struct DiscoverSkeleton: View {
 
 // MARK: - Большие баннеры
 
-/// Карусель баннеров как в Anixart: карточка 16:9 с заголовком и описанием под ней,
-/// сама перелистывается каждые 5 секунд, внизу постера бежит полоска-таймер.
+/// Карусель баннеров как в Anixart: каждая страница во всю ширину экрана,
+/// карточка 16:9 с отступами 20 по бокам, листается постранично ровно по центру.
+/// Сама перелистывается каждые 5 секунд; полоска-таймер идёт под постером.
 /// Тап открывает релиз из поля action.
 struct BannerCarousel: View {
     let banners: [HubBanner]
-    let cardWidth: CGFloat
-    @EnvironmentObject private var settings: SettingsStore
+    let screenWidth: CGFloat
     @State private var currentID: Int?
-    @State private var progress: CGFloat = 0
+    @EnvironmentObject private var settings: SettingsStore
 
     private let slideDuration: Double = 5
+    private let sideInset: CGFloat = 20
+
+    private var cardWidth: CGFloat { max(200, screenWidth - sideInset * 2) }
+    private var posterHeight: CGFloat { cardWidth * 9 / 16 }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 14) {
+            LazyHStack(alignment: .top, spacing: 0) {
                 ForEach(banners) { banner in
                     Group {
                         if let releaseID = banner.releaseID {
@@ -185,15 +245,22 @@ struct BannerCarousel: View {
                             bannerCard(banner)
                         }
                     }
+                    .frame(width: screenWidth, alignment: .top)
                     .id(banner.id)
-                    .frame(width: cardWidth, alignment: .leading)
                 }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, 20)
         }
-        .scrollTargetBehavior(.viewAligned)
+        .scrollTargetBehavior(.paging)
         .scrollPosition(id: $currentID)
+        .overlay(alignment: .top) {
+            if banners.count > 1 {
+                BannerTimerBar(key: currentID, duration: slideDuration)
+                    .frame(width: cardWidth - 24)
+                    .padding(.top, posterHeight - 13)
+                    .allowsHitTesting(false)
+            }
+        }
         .onAppear {
             if currentID == nil { currentID = banners.first?.id }
         }
@@ -203,9 +270,7 @@ struct BannerCarousel: View {
     }
 
     private func autoAdvance() async {
-        progress = 0
         guard banners.count > 1 else { return }
-        withAnimation(.linear(duration: slideDuration)) { progress = 1 }
         try? await Task.sleep(nanoseconds: UInt64(slideDuration * 1_000_000_000))
         if Task.isCancelled { return }
         guard let currentID, let index = banners.firstIndex(where: { $0.id == currentID }) else { return }
@@ -216,7 +281,7 @@ struct BannerCarousel: View {
     private func bannerCard(_ banner: HubBanner) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Group {
-                if let url = banner.imageURL {
+                if let url = PosterURL.make(banner.image, width: 900) ?? banner.imageURL {
                     AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.25))) { phase in
                         if case .success(let image) = phase {
                             image.resizable().scaledToFill()
@@ -228,23 +293,9 @@ struct BannerCarousel: View {
                     Color.white.opacity(0.06)
                 }
             }
-            .frame(width: cardWidth, height: cardWidth * 9 / 16)
+            .frame(width: cardWidth, height: posterHeight)
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: CGFloat(settings.cardCorner) + 4, style: .continuous))
-            .overlay(alignment: .bottom) {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.28))
-                        Capsule()
-                            .fill(Color.white.opacity(0.95))
-                            .frame(width: geo.size.width * (banners.count > 1 ? max(0, min(1, progress)) : 0))
-                    }
-                }
-                .frame(height: 3)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 10)
-                .opacity(banners.count > 1 && currentID == banner.id ? 1 : 0)
-            }
 
             VStack(alignment: .leading, spacing: 4) {
                 if let title = banner.title, !title.isEmpty {
@@ -264,6 +315,34 @@ struct BannerCarousel: View {
             }
             .frame(width: cardWidth, alignment: .leading)
         }
+        .frame(width: cardWidth, alignment: .leading)
+    }
+}
+
+/// Полоска-таймер под постером текущего баннера. Свой маленький View, чтобы
+/// пятисекундная анимация не перерисовывала всю карусель.
+private struct BannerTimerBar: View {
+    let key: Int?
+    let duration: Double
+    @State private var progress: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.28))
+                Capsule()
+                    .fill(Color.white.opacity(0.95))
+                    .frame(width: geo.size.width * progress)
+            }
+        }
+        .frame(height: 3)
+        .onAppear { run() }
+        .onChange(of: key) { _, _ in run() }
+    }
+
+    private func run() {
+        progress = 0
+        withAnimation(.linear(duration: duration)) { progress = 1 }
     }
 }
 
@@ -343,6 +422,7 @@ struct WeeklyCollectionsView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
+                    .padding(.bottom, 120)
                 }
             }
             .scrollIndicators(.hidden)
@@ -403,7 +483,7 @@ struct CommentCard: View {
     let release: Release?
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var settings: SettingsStore
-    @State private var voted = false
+    @State private var liked = false
     @State private var voteCount = 0
     @State private var voting = false
     @State private var hint: String?
@@ -447,7 +527,7 @@ struct CommentCard: View {
             if let release {
                 NavigationLink(value: release) {
                     HStack(spacing: 10) {
-                        PosterImage(url: release.posterURL, cornerRadius: 8)
+                        PosterImage(url: release.posterURL(width: 200), cornerRadius: 8)
                             .frame(width: 34, height: 50)
                         Text(release.title)
                             .font(.system(size: 13, weight: .semibold))
@@ -477,7 +557,7 @@ struct CommentCard: View {
         )
         .onAppear {
             if !voting {
-                voted = (comment.vote ?? 0) == 1
+                liked = (comment.vote ?? 0) == CommentVote.like
                 voteCount = comment.voteCount ?? 0
             }
         }
@@ -485,32 +565,32 @@ struct CommentCard: View {
 
     private var likeButton: some View {
         Button {
-            Task { await toggleVote() }
+            Task { await toggleLike() }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: voted ? "hand.thumbsup.fill" : "hand.thumbsup")
+                Image(systemName: liked ? "hand.thumbsup.fill" : "hand.thumbsup")
                     .font(.system(size: 12, weight: .semibold))
                 Text("\(voteCount)")
                     .font(.system(size: 13, weight: .semibold))
                     .contentTransition(.numericText())
             }
-            .foregroundStyle(voted ? settings.theme.accent : .white.opacity(0.55))
+            .foregroundStyle(liked ? settings.theme.accent : .white.opacity(0.55))
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
             .background(
-                voted ? settings.theme.accent.opacity(0.16) : Color.white.opacity(0.07),
+                liked ? settings.theme.accent.opacity(0.16) : Color.white.opacity(0.07),
                 in: Capsule()
             )
             .scaleEffect(voting ? 0.92 : 1)
             .animation(.smooth(duration: 0.2), value: voting)
-            .animation(.smooth(duration: 0.2), value: voted)
+            .animation(.smooth(duration: 0.2), value: liked)
         }
         .buttonStyle(.plain)
         .disabled(voting || comment.canLike == false)
-        .accessibilityLabel(voted ? "Убрать лайк" : "Лайк")
+        .accessibilityLabel(liked ? "Убрать лайк" : "Лайк")
     }
 
-    private func toggleVote() async {
+    private func toggleLike() async {
         guard !voting else { return }
         hint = nil
         guard session.token != nil else {
@@ -518,21 +598,21 @@ struct CommentCard: View {
             return
         }
         voting = true
-        let wasVoted = voted
+        let wasLiked = liked
         let previousCount = voteCount
-        let next = wasVoted ? 0 : 1
+        let next = wasLiked ? CommentVote.none : CommentVote.like
         withAnimation(.smooth(duration: 0.2)) {
-            voted = !wasVoted
-            voteCount = max(0, previousCount + (wasVoted ? -1 : 1))
+            liked = !wasLiked
+            voteCount = max(0, previousCount + (wasLiked ? -1 : 1))
         }
         do {
             try await api.voteComment(commentID: comment.id, vote: next)
         } catch {
             withAnimation(.smooth(duration: 0.2)) {
-                voted = wasVoted
+                liked = wasLiked
                 voteCount = previousCount
             }
-            hint = error.localizedDescription
+            hint = CommentVote.message(for: error)
         }
         voting = false
     }
@@ -542,11 +622,10 @@ struct CommentCard: View {
 
 struct CollectionsRow: View {
     let collections: [AniCollection]
-    @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 12) {
+            LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(collections) { collection in
                     NavigationLink(value: collection) {
                         CollectionCard(collection: collection, width: 160)
@@ -572,7 +651,7 @@ struct CollectionCard: View {
                 Color.clear
                     .aspectRatio(1.6, contentMode: .fit)
                     .overlay(
-                        PosterImage(url: collection.coverURL, cornerRadius: 16)
+                        PosterImage(url: PosterURL.make(collection.image, width: 400) ?? collection.coverURL, cornerRadius: 16)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
