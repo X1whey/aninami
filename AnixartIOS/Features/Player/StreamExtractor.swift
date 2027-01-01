@@ -162,10 +162,16 @@ enum StreamExtractor {
         var out: [PlayableQuality] = []
         for (q, val) in rawLinks {
             guard let variants = val as? [[String: Any]] else { continue }
+            // Сначала прямой mp4: его можно скачать и смотреть офлайн.
+            // HLS (mpegURL) оставляем только если mp4 у качества нет.
             var chosen: [String: Any]?
-            for v in variants {
-                let t = (v["type"] as? String) ?? ""
-                if t.contains("mpegURL") || t.contains("mp4") { chosen = v; break }
+            for v in variants where ((v["type"] as? String) ?? "").contains("mp4") {
+                chosen = v; break
+            }
+            if chosen == nil {
+                for v in variants where ((v["type"] as? String) ?? "").contains("mpegURL") {
+                    chosen = v; break
+                }
             }
             if chosen == nil { chosen = variants.first }
             guard let v = chosen, let src = v["src"] as? String, var link = decodeCaesar(src) else { continue }

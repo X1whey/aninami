@@ -7,6 +7,8 @@ struct HomeView: View {
     @State private var isLoading = true
     @State private var errorText: String?
     @State private var sort = 1
+    @ObservedObject private var offline = OfflineStore.shared
+    @State private var offlineMode = false
 
     private let sorts: [(id: Int, title: String)] = [
         (1, "Популярное"), (4, "Новинки"), (3, "Рейтинг"), (5, "Обновления")
@@ -16,6 +18,9 @@ struct HomeView: View {
     var body: some View {
         ZStack {
             ThemeBackground()
+            if offlineMode {
+                HomeOfflineView(onRetry: { Task { await load() } })
+            } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if !history.entries.isEmpty {
@@ -34,6 +39,7 @@ struct HomeView: View {
                 .padding(.bottom, 28)
             }
             .scrollIndicators(.hidden)
+            }
         }
         .navigationTitle("Aninami")
         .navigationBarTitleDisplayMode(.large)
@@ -136,8 +142,14 @@ struct HomeView: View {
         errorText = nil
         do {
             releases = try await api.catalog(page: 0, sort: sort)
+            offlineMode = false
         } catch {
-            errorText = error.localizedDescription
+            if !offline.downloadedReleases.isEmpty {
+                offlineMode = true
+                errorText = nil
+            } else {
+                errorText = error.localizedDescription
+            }
         }
         isLoading = false
     }
