@@ -36,6 +36,25 @@ struct HubComment: Decodable, Identifiable, Hashable {
     let isDeleted: Bool?
     let release: Release?
 
+    enum CodingKeys: String, CodingKey {
+        case id, profile, message, timestamp, voteCount, replyCount, isSpoiler, isDeleted, release
+    }
+
+    /// `release` в ответе бывает то объектом релиза, то числом (id), поэтому разбираем его
+    /// терпимо: иначе один такой комментарий ломает весь разбор discover/hub.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(Int.self, forKey: .id)
+        profile = try? container.decode(Profile.self, forKey: .profile)
+        message = try? container.decode(String.self, forKey: .message)
+        timestamp = try? container.decode(Int.self, forKey: .timestamp)
+        voteCount = try? container.decode(Int.self, forKey: .voteCount)
+        replyCount = try? container.decode(Int.self, forKey: .replyCount)
+        isSpoiler = try? container.decode(Bool.self, forKey: .isSpoiler)
+        isDeleted = try? container.decode(Bool.self, forKey: .isDeleted)
+        release = try? container.decode(Release.self, forKey: .release)
+    }
+
     var date: Date? {
         guard let timestamp, timestamp > 0 else { return nil }
         return Date(timeIntervalSince1970: TimeInterval(timestamp))
