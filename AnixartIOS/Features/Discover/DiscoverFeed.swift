@@ -602,19 +602,23 @@ struct CommentCard: View {
             hint = "Войдите в аккаунт, чтобы ставить лайки."
             return
         }
+        // Сервер Anixart не принимает снятие лайка (vote 0 -> code 1),
+        // поэтому повторный тап по лайкнутому только объясняет это.
+        if liked {
+            hint = "Снять лайк нельзя: сервер не принимает."
+            return
+        }
         voting = true
-        let wasLiked = liked
         let previousCount = voteCount
-        let next = wasLiked ? CommentVote.none : CommentVote.like
         withAnimation(.smooth(duration: 0.2)) {
-            liked = !wasLiked
-            voteCount = max(0, previousCount + (wasLiked ? -1 : 1))
+            liked = true
+            voteCount = previousCount + 1
         }
         do {
-            try await api.voteComment(commentID: comment.id, vote: next)
+            try await api.voteComment(commentID: comment.id, vote: CommentVote.like)
         } catch {
             withAnimation(.smooth(duration: 0.2)) {
-                liked = wasLiked
+                liked = false
                 voteCount = previousCount
             }
             hint = CommentVote.message(for: error)
