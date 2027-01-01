@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsStore
     @State private var animelibLoggedIn = AnimelibTokenStore.token != nil
+    @State private var showAnimelibLogin = false
 
     private let themeColumns = [
         GridItem(.flexible(), spacing: 12),
@@ -29,6 +30,11 @@ struct SettingsView: View {
         .navigationTitle("Настройки")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showAnimelibLogin, onDismiss: {
+            animelibLoggedIn = AnimelibTokenStore.token != nil
+        }) {
+            AnimelibLoginView()
+        }
     }
 
     // MARK: - Темы
@@ -160,7 +166,7 @@ struct SettingsView: View {
             GlassCard {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(animelibLoggedIn
-                         ? "Аккаунт подключён. На странице релиза появится источник Animelib с качеством до 4К."
+                         ? "Аккаунт подключён. При выборе серии появится источник Animelib с качеством до 4К."
                          : "Войдите в аккаунт Animelib, чтобы смотреть озвучки через плеер Animelib в качестве до 4К.")
                         .font(.system(size: 13))
                         .foregroundStyle(.white.opacity(0.7))
@@ -175,8 +181,8 @@ struct SettingsView: View {
                         }
                         .buttonStyle(.plain)
                     } else {
-                        NavigationLink {
-                            AnimelibLoginView()
+                        Button {
+                            showAnimelibLogin = true
                         } label: {
                             Text("Войти в Animelib")
                                 .font(.system(size: 14, weight: .semibold))
