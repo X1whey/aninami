@@ -228,138 +228,30 @@ struct WatchOptionsView: View {
         errorText = nil
         do {
             types = try await api.types(releaseID: release.id)
+            if types.isEmpty { throw APIError.emptyResponse }
         } catch {
-            errorText = error.localizedDescription
-        }
-        isLoading = false
-    }
-}
-
-/// Строка статистики добавления: какая озвучка, какой источник и когда добавили серию.
-struct EpisodeUpdateItem: Decodable, Identifiable, Hashable {
-    let lastEpisodeUpdateDate: Int?
-    let lastEpisodeUpdateName: String?
-    let lastEpisodeSourceUpdateName: String?
-    let lastEpisodeTypeUpdateName: String?
-
-    var id: String {
-        "\(lastEpisodeUpdateDate ?? 0)-\(lastEpisodeUpdateName ?? "")-\(lastEpisodeSourceUpdateName ?? "")-\(lastEpisodeTypeUpdateName ?? "")"
-    }
-}
-
-/// Экран «Статистика добавления»: история, когда и какая озвучка добавила серии.
-struct EpisodeUpdatesView: View {
-    let release: Release
-
-    @EnvironmentObject private var settings: SettingsStore
-    @State private var items: [EpisodeUpdateItem] = []
-    @State private var isLoading = true
-    @State private var errorText: String?
-
-    private let api = AnixartAPI()
-
-    var body: some View {
-        ZStack {
-            ThemeBackground()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if isLoading && items.isEmpty {
-                        ProgressView()
-                            .tint(settings.theme.accent)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 40)
-                    } else if let errorText {
-                        LoadStateView(message: errorText) { Task { await load() } }
-                    } else if items.isEmpty {
-                        Text("Пока нет добавленных серий.")
-                            .font(.system(size: 14))
-                            .foregroundStyle(.white.opacity(0.65))
-                            .padding(.horizontal, 16)
-                            .padding(.top, 24)
-                    } else {
-                        ForEach(items) { item in
-                            updateRow(item)
-                        }
-                    }
-                }
-                .padding(.top, 8)
-                .padding(.bottom, 24)
+            let cached = await MainActor.run { OfflineStore.shared.cachedTypes(releaseID: release.id) }
+            if !cached.isEmpty {
+                types = cached
+                errorText = nil
+            } else {
+                errorText = error.localizedDescription
             }
-            .scrollIndicators(.hidden)
-        }
-        .navigationTitle("Статистика добавления")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { if items.isEmpty { await load() } }
-    }
-
-    private func updateRow(_ item: EpisodeUpdateItem) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(Color(hex: 0x4CAF50))
-                .frame(width: 4)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(attributedTitle(item))
-                    .font(.system(size: 16))
-                    .foregroundStyle(.white)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(Self.dateText(item.lastEpisodeUpdateDate))
-                    .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-    }
-
-    private func attributedTitle(_ item: EpisodeUpdateItem) -> AttributedString {
-        let episode = item.lastEpisodeUpdateName ?? ""
-        let voice = item.lastEpisodeTypeUpdateName ?? ""
-        let source = item.lastEpisodeSourceUpdateName ?? ""
-        var result = AttributedString("\(episode), вариант ")
-        var voicePart = AttributedString(voice)
-        voicePart.font = .system(size: 16, weight: .bold)
-        result += voicePart
-        result += AttributedString(", источник ")
-        var sourcePart = AttributedString(source)
-        sourcePart.font = .system(size: 16, weight: .bold)
-        result += sourcePart
-        return result
-    }
-
-    private static func dateText(_ timestamp: Int?) -> String {
-        guard let timestamp, timestamp > 0 else { return "" }
-        let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
-        let calendar = Calendar.current
-        let now = Date()
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
-        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-        formatter.dateFormat = sameYear ? "d MMM 'в' HH:mm" : "d MMM yyyy 'в' HH:mm"
-        return formatter.string(from: date)
-    }
-
-    private func load() async {
-        isLoading = true
-        errorText = nil
-        do {
-            items = try await api.episodeUpdates(releaseID: release.id, page: 0)
-        } catch {
-            errorText = error.localizedDescription
         }
         isLoading = false
     }
 }
 
 /// Вертикальный список серий выбранной озвучки как в Anixart:
-/// шапка «Выберите серию» с источником, стрелки порядка, история добавления,
-/// меню «Установить все серии / Все серии просмотрены / Снять все отметки».
-/// По нажатию на серию всплывает окно «Выберите источник» с карточками Kodik и Animelib.
+/// стрелки меняют порядок, меню в три точки отмечает все серии,
+/// тап по серии открывает окно «Выберите источник» с Kodik и Animelib.
+/// Серии можно скачать и смотреть без интернета.
 struct WatchEpisodesView: View {
     let release: Release
     let type: ReleaseType
 
     @EnvironmentObject private var settings: SettingsStore
+    @ObservedObject private var offline = OfflineStore.shared
     @State private var kodikSource: ReleaseSource?
     @State private var listSource: ReleaseSource?
     @State private var episodes: [ReleaseEpisode] = []
@@ -368,14 +260,15 @@ struct WatchEpisodesView: View {
     @State private var popupEpisode: ReleaseEpisode?
     @State private var animelibConnected = AnimelibTokenStore.token != nil
     @State private var showAnimelibLogin = false
+    @State private var pendingAnimelibPosition: Int?
     @State private var resolving = false
     @State private var watchBusy = false
     @State private var watchedLocal: Set<Int> = []
     @State private var playerRoute: PlayerRoute?
     @State private var toastText: String?
     @State private var reversed = false
-    @State private var showUpdates = false
     @State private var askAlways = UserDefaults.standard.object(forKey: "anixart.askSourceAlways") as? Bool ?? true
+    @State private var dialogSourceID: Int?
 
     private let api = AnixartAPI()
     private let history = HistoryStore.shared
@@ -388,6 +281,13 @@ struct WatchEpisodesView: View {
     private var orderedEpisodes: [ReleaseEpisode] {
         let sorted = episodes.sorted { $0.position < $1.position }
         return reversed ? sorted.reversed() : sorted
+    }
+
+    /// Источник, к которому относятся серии в списке (нужен для прогресса и скачивания).
+    private var activeSource: ReleaseSource? {
+        if let listSource { return listSource }
+        if let kodikSource { return kodikSource }
+        return animelibConnected ? animelibSource : nil
     }
 
     var body: some View {
@@ -445,16 +345,6 @@ struct WatchEpisodesView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 1) {
-                    Text("Выберите серию")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
-                    Text("Источник \(listSource?.name ?? "Kodik")")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     reversed.toggle()
@@ -465,15 +355,12 @@ struct WatchEpisodesView: View {
                         .foregroundStyle(.white.opacity(0.85))
                 }
                 .accessibilityLabel("Порядок серий")
-                Button {
-                    showUpdates = true
-                } label: {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.85))
-                }
-                .accessibilityLabel("История добавления")
                 Menu {
+                    Button {
+                        downloadAll()
+                    } label: {
+                        Label("Установить все серии", systemImage: "arrow.down.to.line")
+                    }
                     Button {
                         Task { await markAll(watched: true) }
                     } label: {
@@ -492,16 +379,21 @@ struct WatchEpisodesView: View {
                 }
             }
         }
-        .navigationDestination(isPresented: $showUpdates) {
-            EpisodeUpdatesView(release: release)
-        }
         .task {
             reversed = UserDefaults.standard.bool(forKey: "anixart.episodeReversed.\(release.id)")
             await loadList()
         }
         .sheet(isPresented: $showAnimelibLogin, onDismiss: {
             animelibConnected = AnimelibTokenStore.token != nil
-            if episodes.isEmpty { Task { await loadList() } }
+            if animelibConnected, let position = pendingAnimelibPosition,
+               let episode = episodes.first(where: { $0.position == position }) {
+                pendingAnimelibPosition = nil
+                popupEpisode = episode
+                Task { await openAnimelib() }
+            } else {
+                pendingAnimelibPosition = nil
+                if episodes.isEmpty { Task { await loadList() } }
+            }
         }) {
             AnimelibLoginView()
         }
@@ -515,12 +407,17 @@ struct WatchEpisodesView: View {
 
     private func episodeRow(_ episode: ReleaseEpisode) -> some View {
         let watched = isWatched(episode)
+        let sourceID = activeSource?.id ?? 0
         let progress = history.progress(
             releaseID: release.id, typeID: type.id,
-            sourceID: listSource?.id ?? 0, position: episode.position
+            sourceID: sourceID, position: episode.position
         )
+        let isDownloaded = offline.isDownloaded(releaseID: release.id, typeID: type.id, sourceID: sourceID, position: episode.position)
+        let isDownloading = offline.isDownloading(releaseID: release.id, typeID: type.id, sourceID: sourceID, position: episode.position)
+        let downloadProgress = offline.downloadProgress(releaseID: release.id, typeID: type.id, sourceID: sourceID, position: episode.position)
+        let downloadFailed = offline.didFail(releaseID: release.id, typeID: type.id, sourceID: sourceID, position: episode.position)
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Button {
                     episodeTapped(episode)
                 } label: {
@@ -540,11 +437,26 @@ struct WatchEpisodesView: View {
                 }
                 .buttonStyle(.plain)
 
+                downloadControl(episode, sourceID: sourceID, isDownloaded: isDownloaded, isDownloading: isDownloading, progress: downloadProgress, failed: downloadFailed)
+
                 Menu {
                     Button {
                         episodeTapped(episode)
                     } label: {
                         Label("Смотреть", systemImage: "play.fill")
+                    }
+                    if isDownloaded {
+                        Button(role: .destructive) {
+                            offline.delete(releaseID: release.id, typeID: type.id, sourceID: sourceID, position: episode.position)
+                        } label: {
+                            Label("Удалить скачанное", systemImage: "trash")
+                        }
+                    } else {
+                        Button {
+                            startDownload(episode)
+                        } label: {
+                            Label("Скачать серию", systemImage: "arrow.down.to.line")
+                        }
                     }
                     Button {
                         Task { await toggleWatched(episode, watched: watched) }
@@ -577,11 +489,46 @@ struct WatchEpisodesView: View {
         }
     }
 
-    // MARK: - Окно «Выберите источник» как «Выберите плеер» в Anixart
+    @ViewBuilder
+    private func downloadControl(_ episode: ReleaseEpisode, sourceID: Int, isDownloaded: Bool, isDownloading: Bool, progress: Double?, failed: Bool) -> some View {
+        if isDownloading {
+            ZStack {
+                Circle()
+                    .stroke(Color.white.opacity(0.18), lineWidth: 2)
+                Circle()
+                    .trim(from: 0, to: CGFloat(min(max(progress ?? 0, 0), 1)))
+                    .stroke(settings.theme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            .frame(width: 22, height: 22)
+            .frame(width: 36, height: 44)
+        } else {
+            Button {
+                if isDownloaded {
+                    offline.delete(releaseID: release.id, typeID: type.id, sourceID: sourceID, position: episode.position)
+                } else {
+                    startDownload(episode)
+                }
+            } label: {
+                Image(systemName: isDownloaded ? "checkmark.circle.fill" : (failed ? "exclamationmark.circle" : "arrow.down.to.line"))
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(isDownloaded ? settings.theme.accent : (failed ? Color.red.opacity(0.9) : Color.white.opacity(0.55)))
+                    .frame(width: 36, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isDownloaded ? "Удалить скачанное" : "Скачать серию")
+        }
+    }
+
+    // MARK: - Окно «Выберите источник»: матовое системное стекло и плитки как в Обзоре
 
     private var sourceDialog: some View {
         ZStack {
-            Color.black.opacity(0.55)
+            Color.black.opacity(0.45)
                 .ignoresSafeArea()
                 .onTapGesture { popupEpisode = nil }
             VStack(alignment: .leading, spacing: 0) {
@@ -594,14 +541,16 @@ struct WatchEpisodesView: View {
 
                 VStack(spacing: 12) {
                     sourceOption(
+                        icon: "play.rectangle.fill",
                         title: "Kodik",
-                        subtitle: "Основной источник Anixart.",
+                        subtitle: kodikSource == nil ? "Нет серий в Kodik." : "Основной источник Anixart.",
                         available: kodikSource != nil,
-                        selected: dialogSourceID == kodikSource?.id
+                        selected: kodikSource != nil && dialogSourceID == kodikSource?.id
                     ) {
                         dialogSourceID = kodikSource?.id
                     }
                     sourceOption(
+                        icon: "square.stack.3d.up.fill",
                         title: "Animelib",
                         subtitle: animelibConnected ? "Качество до 4К." : "Нужен вход в аккаунт Animelib.",
                         available: true,
@@ -619,7 +568,7 @@ struct WatchEpisodesView: View {
                     HStack(spacing: 10) {
                         Image(systemName: askAlways ? "checkmark.square.fill" : "square")
                             .font(.system(size: 20))
-                            .foregroundStyle(askAlways ? settings.theme.accent : Color.white.opacity(0.5))
+                            .foregroundStyle(askAlways ? settings.theme.accent : Color.white.opacity(0.7))
                         Text("Спрашивать всегда")
                             .font(.system(size: 16))
                             .foregroundStyle(.white)
@@ -637,7 +586,7 @@ struct WatchEpisodesView: View {
                     } label: {
                         Text("Продолжить")
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(resolving ? Color.white.opacity(0.4) : settings.theme.accent)
+                            .foregroundStyle(resolving || dialogSourceID == nil ? Color.white.opacity(0.45) : settings.theme.accent)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 12)
                     }
@@ -649,42 +598,57 @@ struct WatchEpisodesView: View {
                 .padding(.bottom, 10)
             }
             .frame(maxWidth: 340)
-            .background(Color(hex: 0x1C1C20), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .background {
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 30, style: .continuous)
+                            .fill(Color.white.opacity(0.04))
+                    )
+            }
             .overlay(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
             )
+            .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .shadow(color: Color.black.opacity(0.35), radius: 30, y: 12)
             .padding(.horizontal, 24)
+            .environment(\.colorScheme, .dark)
         }
     }
 
-    @State private var dialogSourceID: Int?
-
-    private func sourceOption(title: String, subtitle: String, available: Bool, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func sourceOption(icon: String, title: String, subtitle: String, available: Bool, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(settings.theme.accent)
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 4) {
                     Text(title)
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(.white)
-                    Spacer()
-                    if selected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 18))
-                            .foregroundStyle(settings.theme.accent)
-                    }
+                    Text(subtitle)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .multilineTextAlignment(.leading)
                 }
-                Text(subtitle)
-                    .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 6)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(settings.theme.accent)
+                }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(selected ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(
+                settings.theme.accent.opacity(selected ? 0.26 : 0.13),
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+            )
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(selected ? settings.theme.accent.opacity(0.8) : Color.white.opacity(0.12), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(selected ? settings.theme.accent.opacity(0.85) : Color.white.opacity(0.10), lineWidth: selected ? 1.5 : 1)
             )
             .opacity(available ? 1 : 0.45)
         }
@@ -692,9 +656,11 @@ struct WatchEpisodesView: View {
         .disabled(!available)
     }
 
+    // MARK: - Действия
+
     private func episodeTapped(_ episode: ReleaseEpisode) {
         if !askAlways, let saved = UserDefaults.standard.object(forKey: "anixart.preferredSource") as? Int {
-            if saved == AnimelibAPI.sourceID {
+            if saved == AnimelibAPI.sourceID, animelibConnected {
                 popupEpisode = episode
                 dialogSourceID = AnimelibAPI.sourceID
                 Task { await openAnimelib() }
@@ -706,7 +672,13 @@ struct WatchEpisodesView: View {
                 return
             }
         }
-        dialogSourceID = kodikSource != nil ? kodikSource?.id : (animelibConnected ? AnimelibAPI.sourceID : nil)
+        if let kodik = kodikSource {
+            dialogSourceID = kodik.id
+        } else if animelibConnected {
+            dialogSourceID = AnimelibAPI.sourceID
+        } else {
+            dialogSourceID = nil
+        }
         popupEpisode = episode
     }
 
@@ -717,6 +689,7 @@ struct WatchEpisodesView: View {
             if animelibConnected {
                 Task { await openAnimelib() }
             } else {
+                pendingAnimelibPosition = episode.position
                 popupEpisode = nil
                 showAnimelibLogin = true
             }
@@ -726,6 +699,27 @@ struct WatchEpisodesView: View {
             popupEpisode = episode
             openKodik()
         }
+    }
+
+    private func startDownload(_ episode: ReleaseEpisode) {
+        guard let source = activeSource else { return }
+        offline.download(release: release, type: type, source: source, episode: episode)
+    }
+
+    private func downloadAll() {
+        guard let source = activeSource else { return }
+        let missing = episodes.filter {
+            !offline.isDownloaded(releaseID: release.id, typeID: type.id, sourceID: source.id, position: $0.position)
+                && !offline.isDownloading(releaseID: release.id, typeID: type.id, sourceID: source.id, position: $0.position)
+        }
+        if missing.isEmpty {
+            showToast("Все серии уже скачаны")
+            return
+        }
+        for episode in missing {
+            offline.download(release: release, type: type, source: source, episode: episode)
+        }
+        showToast("Скачиваю серии: \(missing.count)")
     }
 
     private func isWatched(_ episode: ReleaseEpisode) -> Bool {
@@ -742,6 +736,10 @@ struct WatchEpisodesView: View {
             return
         }
         guard !watchBusy, let source = listSource else { return }
+        if TokenStore.read() == nil {
+            showToast("Войдите в аккаунт, чтобы отмечать серии.")
+            return
+        }
         watchBusy = true
         do {
             if watched {
@@ -764,7 +762,7 @@ struct WatchEpisodesView: View {
             return
         }
         guard let source = listSource else { return }
-        if watched, TokenStore.read() == nil {
+        if TokenStore.read() == nil {
             showToast("Войдите в аккаунт, чтобы отмечать серии.")
             return
         }
@@ -835,11 +833,21 @@ struct WatchEpisodesView: View {
                 let loaded = try await AnimelibAPI.episodes(title: release.title, originalTitle: release.originalTitle)
                 listSource = animelibSource
                 episodes = loaded.sorted { $0.position < $1.position }
+            } else if let cached = offline.cachedSource(releaseID: release.id, typeID: type.id) {
+                listSource = cached
+                if cached.name.lowercased().contains("kodik") { kodikSource = cached }
+                episodes = offline.cachedEpisodes(releaseID: release.id, typeID: type.id, sourceID: cached.id)
             } else {
                 errorText = "Для этой озвучки нет источников."
             }
         } catch {
-            errorText = error.localizedDescription
+            if let cached = offline.cachedSource(releaseID: release.id, typeID: type.id) {
+                listSource = cached
+                if cached.name.lowercased().contains("kodik") { kodikSource = cached }
+                episodes = offline.cachedEpisodes(releaseID: release.id, typeID: type.id, sourceID: cached.id)
+            } else {
+                errorText = error.localizedDescription
+            }
         }
         isLoading = false
     }
