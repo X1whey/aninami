@@ -20,6 +20,15 @@ extension AnixartAPI {
         return response
     }
 
+    /// Полный список «Смотрят сейчас» по страницам (DiscoverApi: POST discover/watching/{page}).
+    func watching(page: Int) async throws -> [Release] {
+        let response: ExtraEnvelope<Release> = try await client.post(
+            "discover/watching/\(max(0, page))", token: TokenStore.read()
+        )
+        try response.check()
+        return response.content ?? []
+    }
+
     // MARK: - Фильтр (FilterApi: POST filter/{page})
 
     struct FilterParameters: Encodable {
@@ -202,6 +211,6 @@ private struct ExtraCode: Decodable {
     let code: Int?
 
     func check() throws {
-        if let code, code != 0 { throw APIError.apiCode(code) }
+        if let code, code != 0 { throw APEError.apiCode(code) }
     }
 }
