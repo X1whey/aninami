@@ -34,6 +34,8 @@ struct Release: Decodable, Identifiable, Hashable {
     let lastViewEpisode: Int?
     let lastViewTimestamp: Int?
     let isAdult: Bool?
+    let favoritesCount: Int?
+    let commentCount: Int?
 
     var title: String {
         for value in [titleRu, titleOriginal, titleAlt] {
