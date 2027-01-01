@@ -202,6 +202,14 @@ struct ReleaseCommentsView: View {
 
 private struct CommentRow: View {
     let comment: ReleaseCommentItem
+    @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var voted = false
+    @State private var voteCount = 0
+    @State private var voting = false
+    @State private var hint: String?
+
+    private let api = AnixartAPI()
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -226,9 +234,29 @@ private struct CommentRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 14) {
-                    Label("\(comment.vote ?? 0)", systemImage: "hand.thumbsup")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.5))
+                    Button {
+                        Task { await toggleVote() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: voted ? "hand.thumbsup.fill" : "hand.thumbsup")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text("\(voteCount)")
+                                .font(.system(size: 12, weight: .semibold))
+                                .contentTransition(.numericText())
+                        }
+                        .foregroundStyle(voted ? settings.theme.accent : .white.opacity(0.5))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            voted ? settings.theme.accent.opacity(0.16) : Color.white.opacity(0.06),
+                            in: Capsule()
+                        )
+                        .scaleEffect(voting ? 0.92 : 1)
+                        .animation(.smooth(duration: 0.2), value: voting)
+                        .animation(.smooth(duration: 0.2), value: voted)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(voting || comment.canLike == false)
                     if let replies = comment.replyCount, replies > 0 {
                         Label("\(replies)", systemImage: "bubble.left")
                             .font(.system(size: 12))
@@ -237,17 +265,53 @@ private struct CommentRow: View {
                     if comment.isSpoiler == true {
                         Text("Спойлер")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(settingsColor)
+                            .foregroundStyle(settings.theme.accent)
                     }
                 }
                 .padding(.top, 2)
+                if let hint {
+                    Text(hint)
+                        .font(.system(size: 12))
+                        .foregroundStyle(settings.theme.accent)
+                }
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+        .onAppear {
+            if !voting {
+                voted = (comment.vote ?? 0) == 1
+                voteCount = comment.voteCount ?? 0
+            }
+        }
     }
 
-    private var settingsColor: Color { Color(hex: 0xF04E5C) }
+    private func toggleVote() async {
+        guard !voting else { return }
+        hint = nil
+        guard session.token != nil else {
+            hint = "Войдите в аккаунт, чтобы ставить лайки."
+            return
+        }
+        voting = true
+        let wasVoted = voted
+        let previousCount = voteCount
+        let next = wasVoted ? 0 : 1
+        withAnimation(.smooth(duration: 0.2)) {
+            voted = !wasVoted
+            voteCount = max(0, previousCount + (wasVoted ? -1 : 1))
+        }
+        do {
+            try await api.voteComment(commentID: comment.id, vote: next)
+        } catch {
+            withAnimation(.smooth(duration: 0.2)) {
+                voted = wasVoted
+                voteCount = previousCount
+            }
+            hint = error.localizedDescription
+        }
+        voting = false
+    }
 }
 
 /// Круглый аватар с заглушкой при отсутствии картинки.
