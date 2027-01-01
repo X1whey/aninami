@@ -672,6 +672,13 @@ struct PlayerView: View {
         let saved = history.progress(
             releaseID: route.release.id, typeID: type.id, sourceID: source.id, position: position
         ) ?? 0
+        if let local = OfflineStore.shared.localURL(
+            releaseID: route.release.id, typeID: type.id, sourceID: source.id, position: position
+        ) {
+            engine.load(localURL: local, startAt: saved > 5 ? saved : 0)
+            showEpisodeToast(episodeTitle)
+            return
+        }
         do {
             if source.id == AnimelibAPI.sourceID {
                 guard let epID = animelibEpisodeID else {
