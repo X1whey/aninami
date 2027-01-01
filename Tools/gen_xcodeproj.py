@@ -29,8 +29,6 @@ def collect():
             rel = os.path.relpath(p, os.path.join(ROOT, SRC))
             if n.endswith(".swift") or n.endswith(".xcstrings"):
                 files.append(rel)
-            elif n.endswith(".glsl"):
-                resources.append(rel)
     return files, resources
 
 
@@ -127,9 +125,6 @@ def main():
         "GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = AnixartIOS/Info.plist; "
         "CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 1.0; "
         "ENABLE_USER_SCRIPT_SANDBOXING = YES; "
-        "FRAMEWORK_SEARCH_PATHS = \"$(SRCROOT)/libs\"; "
-        "LD_RUNPATH_SEARCH_PATHS = \"$(inherited) @executable_path/Frameworks\"; "
-        "OTHER_LDFLAGS = \"-framework Mpv\"; "
         "SWIFT_STRICT_CONCURRENCY = minimal;"
     )
     out.append(f'  {uid("cfg_target_debug")} = {{isa = XCBuildConfiguration; buildSettings = {{{target_settings} SWIFT_OPTIMIZATION_LEVEL = "-Onone";}}; name = Debug;}};')
