@@ -1,7 +1,18 @@
 import SwiftUI
+import UIKit
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// Текущая разрешённая ориентация: портрет везде, ландшафт только в плеере.
+    static var orientationMask: UIInterfaceOrientationMask = .portrait
+
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        AppDelegate.orientationMask
+    }
+}
 
 @main
 struct AnixartIOSApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var session = SessionStore()
     @StateObject private var settings = SettingsStore()
 

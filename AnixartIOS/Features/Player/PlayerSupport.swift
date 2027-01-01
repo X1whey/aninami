@@ -3,20 +3,50 @@ import AVFoundation
 import WebKit
 import UIKit
 
+/// Как видео заполняет экран.
+enum VideoFillMode: Int, CaseIterable {
+    case fit
+    case width
+    case stretch
+
+    var gravity: AVLayerVideoGravity {
+        switch self {
+        case .fit: return .resizeAspect
+        case .width: return .resizeAspectFill
+        case .stretch: return .resize
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .fit: return "arrow.down.right.and.arrow.up.left"
+        case .width: return "arrow.left.and.right"
+        case .stretch: return "arrow.up.left.and.arrow.down.right"
+        }
+    }
+
+    var next: VideoFillMode {
+        let all = VideoFillMode.allCases
+        return all[(rawValue + 1) % all.count]
+    }
+}
+
 /// Слой видео AVPlayer без системных кнопок.
 struct PlayerSurface: UIViewRepresentable {
     let player: AVPlayer
+    var mode: VideoFillMode = .fit
 
     func makeUIView(context: Context) -> PlayerLayerView {
         let v = PlayerLayerView()
         v.backgroundColor = .black
         v.playerLayer.player = player
-        v.playerLayer.videoGravity = .resizeAspect
+        v.playerLayer.videoGravity = mode.gravity
         return v
     }
 
     func updateUIView(_ v: PlayerLayerView, context: Context) {
         if v.playerLayer.player !== player { v.playerLayer.player = player }
+        if v.playerLayer.videoGravity != mode.gravity { v.playerLayer.videoGravity = mode.gravity }
     }
 }
 
@@ -131,12 +161,38 @@ func webIframeHtml(_ url: String) -> String {
     return "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\"></head><body style=\"margin:0;padding:0;background:#000;overflow:hidden\">" + iframe + "</body></html>"
 }
 
-/// Поворот экрана плеера (портрет / ландшафт) и возврат в портрет при закрытии.
+/// Поворот экрана плеера и возврат в портрет при закрытии.
+/// requestGeometryUpdate может не сработать во время анимации открытия, поэтому повторяем.
 enum OrientationLock {
+    private static var generation = 0
+
     static func set(_ mask: UIInterfaceOrientationMask) {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return }
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
-        scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        AppDelegate.orientationMask = mask
+        generation += 1
+        let gen = generation
+        attempt(mask, gen: gen, n: 0)
+    }
+
+    private static func attempt(_ mask: UIInterfaceOrientationMask, gen: Int, n: Int) {
+        DispatchQueue.main.async {
+            guard gen == generation else { return }
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first,
+                  let window = scene.windows.first(where: \.isKeyWindow) ?? scene.windows.first
+            else {
+                retry(mask, gen: gen, n: n)
+                return
+            }
+            window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+            retry(mask, gen: gen, n: n)
+        }
+    }
+
+    private static func retry(_ mask: UIInterfaceOrientationMask, gen: Int, n: Int) {
+        guard n < 6, gen == generation else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            attempt(mask, gen: gen, n: n + 1)
+        }
     }
 }
