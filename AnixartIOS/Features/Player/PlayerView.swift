@@ -17,8 +17,6 @@ struct PlayerView: View {
     @State private var episodes: [ReleaseEpisode]
     @State private var position: Int
     @State private var loadingKey = ""
-    @State private var dragging = false
-    @State private var dragValue: Double = 0
     @State private var fillMode: VideoFillMode = .fit
     @State private var showEpisodes = false
     @State private var watchedSent = Set<String>()
@@ -268,7 +266,7 @@ struct PlayerView: View {
     private func centerTap() {
         haptic += 1
         engine.togglePlay()
-        let symbol = engine.isPlaying ? "play.fill" : "pause.fill"
+        let symbol = engine.isPlaying ? "pause.fill" : "play.fill"
         badgeTask?.cancel()
         pauseBadge = symbol
         badgeTask = Task { @MainActor in
@@ -378,29 +376,11 @@ struct PlayerView: View {
 
     private var bottomPanel: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Text(timeText(dragging ? dragValue : engine.position))
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(softWhite)
-                    .fixedSize()
-                PlayerSlider(
-                    value: dragging ? dragValue : engine.position,
-                    maxValue: max(engine.duration, 1),
-                    accent: softWhite,
-                    onDragging: { v in
-                        dragging = true
-                        dragValue = v
-                    },
-                    onEnd: { v in
-                        dragging = false
-                        engine.seek(to: v)
-                    }
-                )
-                Text(timeText(engine.duration))
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(softWhite.opacity(0.75))
-                    .fixedSize()
-            }
+            PlayerTimeBar(
+                progress: engine.progress,
+                softWhite: softWhite,
+                onSeek: { v in engine.seek(to: v) }
+            )
 
             HStack(spacing: 0) {
                 pauseButton
@@ -589,6 +569,41 @@ struct PlayerView: View {
         releaseAudio()
         OrientationLock.set(.portrait)
         dismiss()
+    }
+}
+
+/// Полоса времени: ползунок и две подписи. Перерисовывается только она, не весь экран.
+private struct PlayerTimeBar: View {
+    @ObservedObject var progress: PlaybackProgress
+    let softWhite: Color
+    let onSeek: (Double) -> Void
+    @State private var dragging = false
+    @State private var dragValue: Double = 0
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(timeText(dragging ? dragValue : progress.position))
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(softWhite)
+                .fixedSize()
+            PlayerSlider(
+                value: dragging ? dragValue : progress.position,
+                maxValue: max(progress.duration, 1),
+                accent: softWhite,
+                onDragging: { v in
+                    dragging = true
+                    dragValue = v
+                },
+                onEnd: { v in
+                    dragging = false
+                    onSeek(v)
+                }
+            )
+            Text(timeText(progress.duration))
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(softWhite.opacity(0.75))
+                .fixedSize()
+        }
     }
 }
 
