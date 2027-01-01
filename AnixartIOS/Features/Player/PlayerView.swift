@@ -21,6 +21,7 @@ struct PlayerView: View {
     @State private var dragValue: Double = 0
     @State private var landscape = false
     @State private var watchedSent = Set<String>()
+    @State private var haptic = 0
 
     private let api = AnixartAPI()
     private let history = HistoryStore.shared
@@ -41,17 +42,20 @@ struct PlayerView: View {
                 loadingOverlay
             }
             if engine.phase == .playing {
+                if engine.isBuffering {
+                    bufferingOverlay
+                }
                 controls
             }
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
+        .sensoryFeedback(.impact(weight: .light), trigger: haptic)
         .task { await initialLoad() }
         .task { await trackProgress() }
         .onAppear {
             engine.onEnded = { Task { await handleEnded() } }
             OrientationLock.set(.portrait)
-            engine.scheduleHide()
         }
         .onDisappear {
             saveProgress()
@@ -76,14 +80,14 @@ struct PlayerView: View {
                 .ignoresSafeArea()
                 .overlay(alignment: .topLeading) {
                     HStack(spacing: 10) {
-                        circleButton("xmark") { close() }
-                        circleButton("arrow.clockwise") { Task { await reload(force: true) } }
+                        GlassIconButton(systemName: "xmark", size: 40) { close() }
+                        GlassIconButton(systemName: "arrow.clockwise", size: 40) { Task { await reload(force: true) } }
                     }
-                    .padding(.leading, 12)
+                    .padding(.leading, 14)
                     .padding(.top, 8)
                 }
         case .failed(let text):
-            VStack(spacing: 12) {
+            VStack(spacing: 14) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 30))
                     .foregroundStyle(Color.white.opacity(0.45))
@@ -91,7 +95,7 @@ struct PlayerView: View {
                     .font(.system(size: 14))
                     .foregroundStyle(Color.white.opacity(0.75))
                     .multilineTextAlignment(.center)
-                HStack(spacing: 18) {
+                HStack(spacing: 12) {
                     Button("Повторить") { Task { await reload(force: true) } }
                     if engine.pageURL != nil {
                         Button("Открыть в окне") {
@@ -121,102 +125,68 @@ struct PlayerView: View {
         }
     }
 
+    private var bufferingOverlay: some View {
+        ProgressView()
+            .tint(.white)
+            .scaleEffect(1.25)
+            .frame(width: 64, height: 64)
+            .glassSurface(cornerRadius: 32, interactive: false)
+    }
+
     // MARK: - Панель управления
 
     private var controls: some View {
         ZStack {
             Rectangle()
-                .fill(Color.black.opacity(engine.showControls ? 0.28 : 0.001))
+                .fill(Color.black.opacity(engine.showControls ? 0.22 : 0.001))
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) { engine.togglePlay() }
+                .onTapGesture(count: 2) {
+                    haptic += 1
+                    engine.togglePlay()
+                }
                 .onTapGesture { engine.toggleControls() }
             if engine.showControls {
                 VStack(spacing: 0) {
                     topBar
                     Spacer()
-                    centerButtons
-                    Spacer()
-                    bottomBar
+                    bottomPanel
                 }
                 .transition(.opacity)
             }
         }
+        .animation(.snappy(duration: 0.28), value: engine.showControls)
     }
 
     private var topBar: some View {
         HStack(spacing: 10) {
-            circleButton("xmark") { close() }
+            GlassIconButton(systemName: "xmark", size: 40) { close() }
             VStack(alignment: .leading, spacing: 1) {
                 Text(route.release.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 Text("\(type.name) · \(source.name) · \(episodeTitle)")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.white.opacity(0.72))
                     .lineLimit(1)
             }
-            Spacer()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .glassCapsule(tint: nil, interactive: false)
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
-        .padding(.top, 8)
+        .padding(.top, 6)
     }
 
-    @ViewBuilder
-    private var centerButtons: some View {
-        if engine.isBuffering {
-            ProgressView().tint(.white).scaleEffect(1.3)
-        } else {
-            HStack(spacing: 28) {
-                Button { prev() } label: {
-                    Image(systemName: "backward.end.fill")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(hasPrev ? .white : .white.opacity(0.3))
-                        .frame(width: 48, height: 52)
-                }
-                .disabled(!hasPrev)
-
-                Button { engine.skip(-10) } label: {
-                    Image(systemName: "gobackward.10")
-                        .font(.system(size: 28, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 54, height: 54)
-                }
-
-                Button { engine.togglePlay() } label: {
-                    Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 30, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 72, height: 72)
-                        .background(settings.theme.accent.opacity(0.92), in: Circle())
-                }
-
-                Button { engine.skip(10) } label: {
-                    Image(systemName: "goforward.10")
-                        .font(.system(size: 28, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 54, height: 54)
-                }
-
-                Button { next() } label: {
-                    Image(systemName: "forward.end.fill")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(hasNext ? .white : .white.opacity(0.3))
-                        .frame(width: 48, height: 52)
-                }
-                .disabled(!hasNext)
-            }
-        }
-    }
-
-    private var bottomBar: some View {
-        VStack(spacing: 10) {
+    private var bottomPanel: some View {
+        VStack(spacing: 14) {
             HStack(spacing: 10) {
                 Text(timeText(dragging ? dragValue : engine.position))
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.white)
-                    .frame(width: 52, alignment: .leading)
+                    .frame(width: 46, alignment: .leading)
                 PlayerSlider(
                     value: dragging ? dragValue : engine.position,
                     maxValue: max(engine.duration, 1),
@@ -231,26 +201,84 @@ struct PlayerView: View {
                     }
                 )
                 Text(timeText(engine.duration))
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .frame(width: 52, alignment: .trailing)
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(width: 46, alignment: .trailing)
+            }
+
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                transport("backward.end.fill", size: 20, enabled: hasPrev) { prev() }
+                Spacer(minLength: 0)
+                transport("gobackward.10", size: 26, enabled: true) { engine.skip(-10) }
+                Spacer(minLength: 0)
+                playButton
+                Spacer(minLength: 0)
+                transport("goforward.10", size: 26, enabled: true) { engine.skip(10) }
+                Spacer(minLength: 0)
+                transport("forward.end.fill", size: 20, enabled: hasNext) { next() }
+                Spacer(minLength: 0)
             }
 
             HStack(spacing: 10) {
                 qualityMenu
                 speedMenu
-                Spacer()
-                Button { toggleOrientation() } label: {
+                Spacer(minLength: 0)
+                Button {
+                    haptic += 1
+                    toggleOrientation()
+                } label: {
                     Image(systemName: landscape ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 40, height: 38)
-                        .background(Color.white.opacity(0.16), in: Capsule())
+                        .frame(width: 38, height: 34)
+                        .glassCapsule(tint: nil, interactive: true)
                 }
+                .buttonStyle(PlayerPressStyle())
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .glassSurface(cornerRadius: 30, interactive: false)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private func transport(_ icon: String, size: CGFloat, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            haptic += 1
+            action()
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.28))
+                .frame(width: 46, height: 46)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PlayerPressStyle())
+        .disabled(!enabled)
+    }
+
+    private var playButton: some View {
+        Button {
+            haptic += 1
+            engine.togglePlay()
+        } label: {
+            Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: 26, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 64, height: 64)
+                .background(
+                    LinearGradient(
+                        colors: [settings.theme.accent, settings.theme.accent2],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    ),
+                    in: Circle()
+                )
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+                .shadow(color: settings.theme.accent.opacity(0.45), radius: 12, y: 4)
+        }
+        .buttonStyle(PlayerPressStyle())
     }
 
     private var qualityMenu: some View {
@@ -286,18 +314,8 @@ struct PlayerView: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(Color.white.opacity(0.16), in: Capsule())
-    }
-
-    private func circleButton(_ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 38, height: 38)
-                .background(Color.black.opacity(0.5), in: Circle())
-        }
+        .padding(.vertical, 8)
+        .glassCapsule(tint: nil, interactive: true)
     }
 
     // MARK: - Серии и подписи
@@ -440,6 +458,15 @@ struct PlayerView: View {
     private func toggleOrientation() {
         landscape.toggle()
         OrientationLock.set(landscape ? .landscapeRight : .portrait)
-        engine.scheduleHide()
+    }
+}
+
+/// Нажатие слегка уменьшает кнопку.
+struct PlayerPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
     }
 }
