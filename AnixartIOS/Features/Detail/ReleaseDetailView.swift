@@ -31,6 +31,8 @@ struct ReleaseDetailView: View {
     @State private var showComments = false
     @State private var descriptionExpanded = false
     @State private var playerRoute: PlayerRoute?
+    @State private var watchedOverride: [Int: Bool] = [:]
+    @State private var watchBusy = false
 
     private let api = AnixartAPI()
     private let history = HistoryStore.shared
@@ -82,7 +84,10 @@ struct ReleaseDetailView: View {
         .navigationDestination(isPresented: $showComments) {
             ReleaseCommentsView(releaseID: release.id, releaseTitle: release.title)
         }
-        .fullScreenCover(item: $playerRoute) { route in
+        .fullScreenCover(item: $playerRoute, onDismiss: {
+            watchedOverride = [:]
+            Task { await reloadEpisodes() }
+        }) { route in
             PlayerView(route: route)
         }
     }
@@ -232,7 +237,7 @@ struct ReleaseDetailView: View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 5)
         return LazyVGrid(columns: columns, spacing: 8) {
             ForEach(episodes) { episode in
-                let watched = episode.isWatched ?? false
+                let watched = watchedOverride[episode.position] ?? (episode.isWatched ?? false)
                 let progress = history.progress(
                     releaseID: release.id, typeID: selectedType?.id ?? 0,
                     sourceID: selectedSource?.id ?? 0, position: episode.position
@@ -266,8 +271,32 @@ struct ReleaseDetailView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    Button {
+                        Task { await toggleWatched(episode, watched: watched) }
+                    } label: {
+                        Label(watched ? "Снять отметку просмотра" : "Отметить просмотренной",
+                              systemImage: watched ? "eye.slash" : "checkmark.circle")
+                    }
+                }
             }
         }
+    }
+
+    private func toggleWatched(_ episode: ReleaseEpisode, watched: Bool) async {
+        guard !watchBusy, let source = selectedSource else { return }
+        watchBusy = true
+        do {
+            if watched {
+                try await api.markUnwatched(releaseID: release.id, sourceID: source.id, position: episode.position)
+            } else {
+                try await api.markWatched(releaseID: release.id, sourceID: source.id, position: episode.position)
+            }
+            watchedOverride[episode.position] = !watched
+        } catch {
+            favoriteError = error.localizedDescription
+        }
+        watchBusy = false
     }
 
     private func chip(_ text: String, selected: Bool, action: @escaping () -> Void) -> some View {
