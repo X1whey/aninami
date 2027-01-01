@@ -12,6 +12,7 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var settings: SettingsStore
     @StateObject private var engine = PlayerEngine()
+    @StateObject private var pip = PiPController()
     @State private var type: ReleaseType
     @State private var source: ReleaseSource
     @State private var episodes: [ReleaseEpisode]
@@ -22,11 +23,33 @@ struct PlayerView: View {
     @State private var watchedSent = Set<String>()
     @State private var haptic = 0
     @State private var seekFlash: String?
-    @State private var seekBoostUntil: Date?
-    @State private var seekBoostSide = 0
     @State private var flashTask: Task<Void, Never>?
     @State private var pauseBadge: String?
     @State private var badgeTask: Task<Void, Never>?
+
+    // Тапы по бокам: одиночный открывает меню, быстрый второй и серия перематывают сразу.
+    @State private var sideTapTime = Date.distantPast
+    @State private var sideTapZone = 0
+    @State private var sideBoostUntil = Date.distantPast
+    @State private var sideBoostZone = 0
+    @State private var pendingSideTap: Task<Void, Never>?
+    @State private var seekAccum = 0
+
+    // Свайп по экрану: перемотка как ползунком.
+    @State private var scrubbing = false
+    @State private var scrubStart: Double = 0
+    @State private var scrubTarget: Double = 0
+
+    // Конец серии: отсчёт до следующей и повтор последней.
+    @State private var nextCountdown: Int?
+    @State private var countdownTask: Task<Void, Never>?
+    @State private var showReplay = false
+
+    // Подсказки: долгая буферизация и название серии в начале.
+    @State private var slowBuffering = false
+    @State private var bufferTask: Task<Void, Never>?
+    @State private var episodeToast: String?
+    @State private var toastTask: Task<Void, Never>?
 
     private let api = AnixartAPI()
     private let history = HistoryStore.shared
@@ -62,6 +85,19 @@ struct PlayerView: View {
         .onChange(of: engine.phase) { _, newPhase in
             if newPhase == .playing { OrientationLock.set(.landscapeRight) }
         }
+        .onChange(of: engine.isBuffering) { _, buffering in
+            bufferTask?.cancel()
+            if buffering {
+                slowBuffering = false
+                bufferTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    guard !Task.isCancelled else { return }
+                    if engine.isBuffering { slowBuffering = true }
+                }
+            } else {
+                slowBuffering = false
+            }
+        }
         .task { await initialLoad() }
         .task { await trackProgress() }
         .onAppear {
@@ -71,6 +107,10 @@ struct PlayerView: View {
         .onDisappear {
             flashTask?.cancel()
             badgeTask?.cancel()
+            pendingSideTap?.cancel()
+            countdownTask?.cancel()
+            toastTask?.cancel()
+            bufferTask?.cancel()
             saveProgress()
             sendWatchedIfNeeded()
             engine.reset()
@@ -135,8 +175,12 @@ struct PlayerView: View {
             }
             .padding(.horizontal, 32)
         default:
-            PlayerSurface(player: engine.player, mode: fillMode)
-                .ignoresSafeArea()
+            PlayerSurface(
+                player: engine.player,
+                mode: fillMode,
+                onLayer: { layer in pip.attach(layer: layer) }
+            )
+            .ignoresSafeArea()
         }
     }
 
@@ -150,13 +194,22 @@ struct PlayerView: View {
     }
 
     private var bufferingOverlay: some View {
-        ProgressView()
-            .tint(softWhite)
-            .scaleEffect(1.25)
-            .frame(width: 64, height: 64)
-            .glassCapsule(tint: nil, interactive: false)
-            .transition(.opacity.combined(with: .scale(scale: 0.9)))
-            .animation(.easeOut(duration: 0.2), value: engine.isBuffering)
+        VStack(spacing: 8) {
+            ProgressView()
+                .tint(softWhite)
+                .scaleEffect(1.25)
+                .frame(width: 64, height: 64)
+                .glassCapsule(tint: nil, interactive: false)
+            if slowBuffering {
+                Text("Буферизация…")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(softWhite.opacity(0.85))
+                    .transition(.opacity)
+            }
+        }
+        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+        .animation(.easeOut(duration: 0.2), value: engine.isBuffering)
+        .animation(.easeOut(duration: 0.2), value: slowBuffering)
     }
 
     // MARK: - Панель управления
@@ -169,22 +222,25 @@ struct PlayerView: View {
             let fullW = geo.size.width + ins.leading + ins.trailing
             let fullH = geo.size.height + ins.top + ins.bottom
             ZStack {
-                // Зоны тапа: центр — пауза сразу, бока — двойной тап ±10 с и одиночный тап меню.
+                // Зоны тапа: центр — пауза сразу, бока — тап открывает меню,
+                // быстрый второй тап и серия тапов сразу перематывают ±10 с.
+                // Свайп по любой зоне — перемотка как ползунком.
                 HStack(spacing: 0) {
                     Color.clear
                         .frame(width: fullW * 0.33, height: fullH)
                         .contentShape(Rectangle())
-                        .onTapGesture(count: 2) { seek(-1) }
-                        .onTapGesture(count: 1) { engine.toggleControls() }
+                        .gesture(SpatialTapGesture().onEnded { _ in sideTap(-1) })
+                        .simultaneousGesture(swipeSeek)
                     Color.clear
                         .frame(height: fullH)
                         .contentShape(Rectangle())
                         .onTapGesture(count: 1) { centerTap() }
+                        .simultaneousGesture(swipeSeek)
                     Color.clear
                         .frame(width: fullW * 0.33, height: fullH)
                         .contentShape(Rectangle())
-                        .onTapGesture(count: 2) { seek(1) }
-                        .onTapGesture(count: 1) { engine.toggleControls() }
+                        .gesture(SpatialTapGesture().onEnded { _ in sideTap(1) })
+                        .simultaneousGesture(swipeSeek)
                 }
                 .frame(width: fullW, height: fullH)
 
@@ -223,13 +279,102 @@ struct PlayerView: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.82)))
                         .allowsHitTesting(false)
                 }
+                if let n = nextCountdown {
+                    VStack(spacing: 10) {
+                        Text("Следующая серия через \(n)")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(softWhite)
+                        Button {
+                            cancelCountdown()
+                        } label: {
+                            Text("Отмена")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(softWhite)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .glassCapsule(tint: nil, interactive: true)
+                        }
+                        .buttonStyle(PlayerPressStyle())
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
+                    .glassCapsule(tint: nil, interactive: false)
+                }
+                if showReplay {
+                    VStack(spacing: 10) {
+                        Text("Серия закончилась")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(softWhite)
+                        Button {
+                            replay()
+                        } label: {
+                            Text("Смотреть с начала")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(softWhite)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .glassCapsule(tint: nil, interactive: true)
+                        }
+                        .buttonStyle(PlayerPressStyle())
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
+                    .glassCapsule(tint: nil, interactive: false)
+                }
+                if let episodeToast {
+                    VStack {
+                        Text(episodeToast)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(softWhite)
+                            .lineLimit(1)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .glassCapsule(tint: nil, interactive: false)
+                            .padding(.top, ins.top + 54)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(width: fullW, height: fullH)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                }
             }
             .frame(width: fullW, height: fullH)
             .offset(x: -ins.leading, y: -ins.top)
             .animation(.easeOut(duration: 0.18), value: engine.showControls)
             .animation(.snappy(duration: 0.2), value: seekFlash)
             .animation(.snappy(duration: 0.22), value: pauseBadge)
+            .animation(.easeOut(duration: 0.2), value: nextCountdown)
+            .animation(.easeOut(duration: 0.2), value: showReplay)
+            .animation(.easeOut(duration: 0.2), value: episodeToast)
         }
+    }
+
+    /// Перемотка свайпом влево-вправо: за полный экран примерно две минуты.
+    private var swipeSeek: some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onChanged { g in
+                if !scrubbing {
+                    scrubbing = true
+                    scrubStart = engine.position
+                }
+                let target = scrubStart + Double(g.translation.width) * 0.15
+                let limit = engine.duration > 0 ? engine.duration : target
+                scrubTarget = max(0, min(target, limit))
+                let d = scrubTarget - scrubStart
+                let seconds = Int(abs(d).rounded())
+                seekFlash = d >= 0 ? "+\(seconds) с" : "−\(seconds) с"
+            }
+            .onEnded { _ in
+                guard scrubbing else { return }
+                scrubbing = false
+                engine.seek(to: scrubTarget)
+                flashTask?.cancel()
+                flashTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    guard !Task.isCancelled else { return }
+                    seekFlash = nil
+                }
+            }
     }
 
     /// Мягкое затемнение сверху и снизу, чтобы текст и иконки читались на любом видео.
@@ -248,13 +393,43 @@ struct PlayerView: View {
 
     // MARK: - Тапы
 
-    private func seek(_ side: Int) {
-        haptic += 1
+    /// Тап по боку: одиночный открывает меню (с короткой паузой на двойной),
+    /// быстрый второй тап и вся серия после него перематывают сразу, без ожидания.
+    private func sideTap(_ side: Int) {
+        let now = Date()
+        if sideBoostUntil > now && sideBoostZone == side {
+            skipStep(side)
+            return
+        }
+        if sideTapZone == side && now.timeIntervalSince(sideTapTime) < 0.32 {
+            pendingSideTap?.cancel()
+            pendingSideTap = nil
+            sideTapTime = now
+            skipStep(side)
+            return
+        }
+        sideTapZone = side
+        sideTapTime = now
+        pendingSideTap?.cancel()
+        pendingSideTap = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 320_000_000)
+            guard !Task.isCancelled else { return }
+            engine.toggleControls()
+        }
+    }
+
+    private func skipStep(_ side: Int) {
+        let now = Date()
+        if !(sideBoostUntil > now && sideBoostZone == side) {
+            seekAccum = 0
+        }
+        sideBoostZone = side
+        sideBoostUntil = now.addingTimeInterval(1.5)
+        sideTapTime = now
+        seekAccum += 10
         engine.skip(Double(side) * 10)
-        seekBoostSide = side
-        seekBoostUntil = Date().addingTimeInterval(1.6)
         flashTask?.cancel()
-        let text = side < 0 ? "−10 с" : "+10 с"
+        let text = side < 0 ? "−\(seekAccum) с" : "+\(seekAccum) с"
         seekFlash = text
         flashTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 700_000_000)
@@ -293,8 +468,11 @@ struct PlayerView: View {
             }
             Spacer(minLength: 8)
             qualityButton
-            speedButton
+            settingsButton
             fillButton
+            if pip.isSupported {
+                pipButton
+            }
         }
     }
 
@@ -335,20 +513,20 @@ struct PlayerView: View {
         }
     }
 
-    private var speedButton: some View {
+    /// Настройки плеера. Пока внутри только скорость, дальше сюда добавится остальное.
+    private var settingsButton: some View {
         Menu {
-            ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { s in
-                Button { engine.setSpeed(s) } label: {
-                    Text(speedLabel(s) + (engine.speed == s ? " ✓" : ""))
+            Section("Скорость воспроизведения") {
+                ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { s in
+                    Button { engine.setSpeed(s) } label: {
+                        Text(speedLabel(s) + (engine.speed == s ? " ✓" : ""))
+                    }
                 }
             }
         } label: {
-            Text(speedLabel(engine.speed))
-                .font(.system(size: 11, weight: .bold))
+            Image(systemName: "slider.horizontal.3")
+                .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(softWhite)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .padding(.horizontal, 4)
                 .frame(width: 44, height: 44)
                 .glassCapsule(tint: nil, interactive: true)
                 .frame(width: 48, height: 48)
@@ -362,6 +540,22 @@ struct PlayerView: View {
             fillMode = fillMode.next
         } label: {
             Image(systemName: fillMode.icon)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(softWhite)
+                .frame(width: 44, height: 44)
+                .glassCapsule(tint: nil, interactive: true)
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PlayerPressStyle())
+    }
+
+    private var pipButton: some View {
+        Button {
+            haptic += 1
+            pip.toggle()
+        } label: {
+            Image(systemName: pip.isActive ? "pip.exit" : "pip.enter")
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(softWhite)
                 .frame(width: 44, height: 44)
@@ -479,6 +673,8 @@ struct PlayerView: View {
         let key = "\(type.id)-\(source.id)-\(position)"
         if !force, key == loadingKey { return }
         loadingKey = key
+        cancelCountdown()
+        showReplay = false
         let saved = history.progress(
             releaseID: route.release.id, typeID: type.id, sourceID: source.id, position: position
         ) ?? 0
@@ -492,14 +688,27 @@ struct PlayerView: View {
                 return
             }
             await engine.load(pageURL: url, position: position, startAt: saved > 5 ? saved : 0)
+            showEpisodeToast(episodeTitle)
         } catch {
             guard key == loadingKey else { return }
             engine.fail(error.localizedDescription)
         }
     }
 
+    private func showEpisodeToast(_ text: String) {
+        toastTask?.cancel()
+        episodeToast = text
+        toastTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            episodeToast = nil
+        }
+    }
+
     private func go(to newPosition: Int) {
         guard newPosition != position, episodes.contains(where: { $0.position == newPosition }) else { return }
+        cancelCountdown()
+        showReplay = false
         saveProgress()
         sendWatchedIfNeeded()
         position = newPosition
@@ -513,11 +722,37 @@ struct PlayerView: View {
 
     private func handleEnded() async {
         sendWatchedIfNeeded(force: true)
-        if let p = nextPosition {
-            position = p
-            loadingKey = ""
-            await loadCurrent(force: true)
+        if nextPosition != nil {
+            startCountdown()
+        } else {
+            showReplay = true
         }
+    }
+
+    private func startCountdown() {
+        countdownTask?.cancel()
+        nextCountdown = 3
+        countdownTask = Task { @MainActor in
+            for n in [3, 2, 1] {
+                nextCountdown = n
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            nextCountdown = nil
+            next()
+        }
+    }
+
+    private func cancelCountdown() {
+        countdownTask?.cancel()
+        countdownTask = nil
+        nextCountdown = nil
+    }
+
+    private func replay() {
+        showReplay = false
+        engine.seek(to: 0)
+        if !engine.isPlaying { engine.togglePlay() }
     }
 
     // MARK: - Прогресс и просмотр
