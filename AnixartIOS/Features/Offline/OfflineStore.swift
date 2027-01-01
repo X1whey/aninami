@@ -17,17 +17,52 @@ struct OfflineItem: Codable, Identifiable, Hashable {
     var id: String { OfflineStore.key(releaseID: releaseID, typeID: typeID, sourceID: sourceID, position: position) }
 }
 
+/// Сохранённая карточка релиза: постер и вся инфа, которую можно показать без интернета.
+struct OfflineRelease: Codable, Identifiable, Hashable {
+    let releaseID: Int
+    let title: String
+    let originalTitle: String?
+    let image: String?
+    let year: String?
+    let genres: String?
+    let grade: Double?
+    let episodesTotal: Int?
+    let description: String?
+    let statusName: String?
+    let categoryName: String?
+    let country: String?
+    let studio: String?
+    let director: String?
+    let author: String?
+    let duration: Int?
+    let releaseDate: String?
+    let ageText: String?
+    var posterFile: String?
+
+    var id: Int { releaseID }
+}
+
+private struct OfflineIndex: Codable {
+    var items: [OfflineItem] = []
+    var releases: [OfflineRelease] = []
+}
+
 /// Скачивает серии в память приложения и играет их без интернета.
 /// Файлы лежат в Documents/Offline, список скачанного — в index.json рядом.
 final class OfflineStore: NSObject, ObservableObject {
     static let shared = OfflineStore()
 
     @Published private(set) var items: [String: OfflineItem] = [:]
+    @Published private(set) var releases: [Int: OfflineRelease] = [:]
     @Published private(set) var progress: [String: Double] = [:]
     @Published private(set) var failed: Set<String> = []
 
     private let folder: URL
+    private let postersFolder: URL
     private var active: [String: FileDownloader] = [:]
+
+    /// Минимальный размер настоящего видео: всё, что меньше, — битый файл или плейлист.
+    static let minimumFileSize: Int64 = 50_000
 
     static func key(releaseID: Int, typeID: Int, sourceID: Int, position: Int) -> String {
         "\(releaseID)-\(typeID)-\(sourceID)-\(position)"
@@ -39,8 +74,10 @@ final class OfflineStore: NSObject, ObservableObject {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         folder = docs.appendingPathComponent("Offline", isDirectory: true)
+        postersFolder = folder.appendingPathComponent("posters", isDirectory: true)
         super.init()
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: postersFolder, withIntermediateDirectories: true)
         loadIndex()
     }
 
@@ -51,6 +88,10 @@ final class OfflineStore: NSObject, ObservableObject {
         guard let item = items[k] else { return nil }
         let url = folder.appendingPathComponent(item.fileName)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    func fileURL(for item: OfflineItem) -> URL {
+        folder.appendingPathComponent(item.fileName)
     }
 
     func isDownloaded(releaseID: Int, typeID: Int, sourceID: Int, position: Int) -> Bool {
@@ -71,7 +112,6 @@ final class OfflineStore: NSObject, ObservableObject {
 
     // MARK: - Скачанные списки для офлайна
 
-    /// Озвучки релиза, у которых есть скачанные серии — чтобы экран «Выберите вариант» открывался без сети.
     func cachedTypes(releaseID: Int) -> [ReleaseType] {
         var seen = Set<Int>()
         var result: [ReleaseType] = []
@@ -87,13 +127,11 @@ final class OfflineStore: NSObject, ObservableObject {
         return result.sorted { $0.name < $1.name }
     }
 
-    /// Источник, из которого есть скачанные серии у озвучки (чтобы открыть список без сети).
     func cachedSource(releaseID: Int, typeID: Int) -> ReleaseSource? {
         guard let item = items.values.first(where: { $0.releaseID == releaseID && $0.typeID == typeID }) else { return nil }
         return ReleaseSource(id: item.sourceID, name: item.sourceName, episodesCount: nil, quality: nil, isViewed: nil, pinned: nil)
     }
 
-    /// Скачанные серии конкретной озвучки одного источника (для экрана серий без сети).
     func cachedEpisodes(releaseID: Int, typeID: Int, sourceID: Int?) -> [ReleaseEpisode] {
         let list = items.values.filter {
             $0.releaseID == releaseID && $0.typeID == typeID && (sourceID == nil || $0.sourceID == sourceID)
@@ -101,6 +139,24 @@ final class OfflineStore: NSObject, ObservableObject {
         return list.sorted { $0.position < $1.position }.map {
             ReleaseEpisode(position: $0.position, name: $0.title, url: nil, iframe: nil, quality: nil, isWatched: nil, playbackPosition: nil)
         }
+    }
+
+    /// Все скачанные серии релиза по порядку.
+    func downloadedEpisodes(releaseID: Int) -> [OfflineItem] {
+        items.values.filter { $0.releaseID == releaseID }.sorted {
+            if $0.typeName != $1.typeName { return $0.typeName < $1.typeName }
+            return $0.position < $1.position
+        }
+    }
+
+    func downloadedCount(releaseID: Int) -> Int {
+        items.values.filter { $0.releaseID == releaseID }.count
+    }
+
+    /// Скачанные релизы для офлайн-режима на главной.
+    var downloadedReleases: [OfflineRelease] {
+        releases.values.filter { downloadedCount(releaseID: $0.releaseID) > 0 }
+            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
     }
 
     // MARK: - Скачивание
@@ -111,6 +167,7 @@ final class OfflineStore: NSObject, ObservableObject {
         guard items[k] == nil, progress[k] == nil else { return }
         failed.remove(k)
         progress[k] = 0
+        saveRelease(release)
         let api = AnixartAPI()
         let folder = self.folder
         Task { @MainActor in
@@ -129,6 +186,9 @@ final class OfflineStore: NSObject, ObservableObject {
                     stream = try await StreamExtractor.prepare(pageURL: url, position: episode.position)
                 }
                 guard let pick = Self.pick(stream.qualities) else { throw StreamError.empty }
+                // Скачать можно только прямой файл. HLS-плейлист (m3u8) не видео.
+                let link = pick.url.absoluteString.lowercased()
+                if link.contains(".m3u8") { throw StreamError.empty }
                 let fileName = "r\(release.id)_t\(type.id)_s\(source.id)_p\(episode.position).mp4"
                 let temp = folder.appendingPathComponent(fileName + ".part")
                 try? FileManager.default.removeItem(at: temp)
@@ -140,6 +200,11 @@ final class OfflineStore: NSObject, ObservableObject {
                 )
                 active[k] = downloader
                 _ = try await downloader.start()
+                let size = (try? FileManager.default.attributesOfItem(atPath: temp.path)[.size] as? NSNumber)?.int64Value ?? 0
+                guard size >= Self.minimumFileSize else {
+                    try? FileManager.default.removeItem(at: temp)
+                    throw StreamError.empty
+                }
                 let final = folder.appendingPathComponent(fileName)
                 try? FileManager.default.removeItem(at: final)
                 try FileManager.default.moveItem(at: temp, to: final)
@@ -167,33 +232,117 @@ final class OfflineStore: NSObject, ObservableObject {
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(item.fileName))
         items[k] = nil
         failed.remove(k)
+        if downloadedCount(releaseID: releaseID) == 0 { releases[releaseID] = nil }
         saveIndex()
     }
 
+    private func saveRelease(_ release: Release) {
+        let existingPoster = releases[release.id]?.posterFile
+        releases[release.id] = OfflineRelease(
+            releaseID: release.id, title: release.title, originalTitle: release.originalTitle,
+            image: release.image, year: release.year, genres: release.genres, grade: release.grade,
+            episodesTotal: release.episodesTotal, description: release.description,
+            statusName: release.status?.name, categoryName: release.category?.name,
+            country: release.country, studio: release.studio, director: release.director,
+            author: release.author, duration: release.duration, releaseDate: release.releaseDate,
+            ageText: release.ageText, posterFile: existingPoster
+        )
+        savePoster(releaseID: release.id, image: release.image)
+    }
+
+    /// Скачивает постер рядом с сериями, чтобы карточка была с картинкой без интернета.
+    private func savePoster(releaseID: Int, image: String?) {
+        let name = "poster_\(releaseID).jpg"
+        let target = postersFolder.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: target.path), releases[releaseID]?.posterFile == name { return }
+        guard let url = PosterURL.make(image, width: 400) else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 20
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  data.count > 500 else { return }
+            guard let fresh = self.releases[releaseID] else { return }
+            try? data.write(to: target, options: .atomic)
+            var updated = fresh
+            updated.posterFile = name
+            self.releases[releaseID] = updated
+            self.saveIndex()
+        }
+    }
+
+    /// Локальный постер, если скачан, иначе обычный адрес.
+    func posterURL(for release: OfflineRelease, width: Int? = nil) -> URL? {
+        if let file = release.posterFile {
+            let url = postersFolder.appendingPathComponent(file)
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        return PosterURL.make(release.image, width: width)
+    }
+
+    /// Собирает Release из сохранённой карточки, чтобы открыть плеер офлайн.
+    func makeRelease(_ r: OfflineRelease) -> Release {
+        Release(
+            id: r.releaseID, titleRu: r.title, titleOriginal: r.originalTitle, titleAlt: nil,
+            image: r.image, year: r.year, genres: r.genres, grade: r.grade, rating: nil,
+            episodesTotal: r.episodesTotal, episodesReleased: nil, description: r.description,
+            status: NamedRef(id: nil, name: r.statusName), category: NamedRef(id: nil, name: r.categoryName),
+            source: nil, country: r.country, studio: r.studio, director: r.director, author: r.author,
+            duration: r.duration, releaseDate: r.releaseDate, ageRating: nil, isFavorite: nil,
+            isViewed: nil, profileListStatus: nil, lastViewEpisode: nil, lastViewTimestamp: nil,
+            isAdult: nil, favoritesCount: nil, commentCount: nil
+        )
+    }
+
     private static func pick(_ qualities: [PlayableQuality]) -> PlayableQuality? {
-        guard !qualities.isEmpty else { return nil }
-        if let hd = qualities.first(where: { $0.height == 1080 }) { return hd }
-        if let under = qualities.filter({ $0.height > 0 && $0.height <= 1080 }).max(by: { $0.height < $1.height }) { return under }
-        if let best = qualities.max(by: { $0.height < $1.height }) { return best }
-        return qualities.first
+        let direct = qualities.filter { !$0.url.absoluteString.lowercased().contains(".m3u8") }
+        let pool = direct.isEmpty ? qualities : direct
+        guard !pool.isEmpty else { return nil }
+        if let hd = pool.first(where: { $0.height == 1080 }) { return hd }
+        if let under = pool.filter({ $0.height > 0 && $0.height <= 1080 }).max(by: { $0.height < $1.height }) { return under }
+        if let best = pool.max(by: { $0.height < $1.height }) { return best }
+        return pool.first
     }
 
     // MARK: - Индекс
 
     private func loadIndex() {
-        guard let data = try? Data(contentsOf: indexURL),
-              let list = try? JSONDecoder().decode([OfflineItem].self, from: data) else { return }
+        guard let data = try? Data(contentsOf: indexURL) else { return }
+        let decoder = JSONDecoder()
+        var loadedItems: [OfflineItem] = []
+        var loadedReleases: [OfflineRelease] = []
+        if let index = try? decoder.decode(OfflineIndex.self, from: data) {
+            loadedItems = index.items
+            loadedReleases = index.releases
+        } else if let list = try? decoder.decode([OfflineItem].self, from: data) {
+            loadedItems = list
+        }
         var map: [String: OfflineItem] = [:]
-        for item in list {
+        for item in loadedItems {
             let url = folder.appendingPathComponent(item.fileName)
-            if FileManager.default.fileExists(atPath: url.path) { map[item.id] = item }
+            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+            if size >= Self.minimumFileSize {
+                map[item.id] = item
+            } else {
+                // Битый или недокачанный файл убираем, чтобы не показывать его скачанным.
+                try? FileManager.default.removeItem(at: url)
+            }
         }
         items = map
+        var relMap: [Int: OfflineRelease] = [:]
+        for var r in loadedReleases where map.values.contains(where: { $0.releaseID == r.releaseID }) {
+            if let file = r.posterFile, !FileManager.default.fileExists(atPath: postersFolder.appendingPathComponent(file).path) {
+                r.posterFile = nil
+            }
+            relMap[r.releaseID] = r
+        }
+        releases = relMap
     }
 
     private func saveIndex() {
-        let list = Array(items.values)
-        if let data = try? JSONEncoder().encode(list) {
+        let index = OfflineIndex(items: Array(items.values), releases: Array(releases.values))
+        if let data = try? JSONEncoder().encode(index) {
             try? data.write(to: indexURL, options: .atomic)
         }
     }
