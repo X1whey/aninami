@@ -76,6 +76,15 @@ struct PlayerSlider: View {
                     .frame(width: dragX == nil ? 16 : 22, height: dragX == nil ? 16 : 22)
                     .shadow(radius: 2)
                     .offset(x: min(max(0, w * ratio - 10), max(0, w - 20)))
+                if let dx = dragX {
+                    Text(timeText(Double(dx / w) * maxValue))
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Color(red: 0.894, green: 0.894, blue: 0.906))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .glassCapsule(tint: nil, interactive: false)
+                        .offset(x: min(max(0, dx - 24), max(0, w - 48)), y: -32)
+                }
             }
             .frame(height: 28)
             .contentShape(Rectangle())
