@@ -4,6 +4,8 @@ import SwiftUI
 
 struct DiscoverHubFeed: View {
     let hub: DiscoverHub
+    let weeklyCollections: [AniCollection]
+    let extraWatching: [[Release]]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -27,12 +29,12 @@ struct DiscoverHubFeed: View {
                     PosterCarousel(releases: discussing)
                 }
             }
-            if let collections = hub.collections, !collections.isEmpty {
+            if !weeklyCollections.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     DiscoverSectionHeader(title: "Коллекции недели") {
-                        DiscoverScreen(title: "Коллекции") { CollectionsListView() }
+                        DiscoverScreen(title: "Коллекции недели") { WeeklyCollectionsView() }
                     }
-                    CollectionsRow(collections: Array(collections.prefix(10)))
+                    CollectionsRow(collections: Array(weeklyCollections.prefix(10)))
                 }
             }
             if let comments = hub.comments, !comments.isEmpty {
@@ -41,8 +43,12 @@ struct DiscoverHubFeed: View {
                     CommentWeekList(comments: comments)
                 }
             }
+            // Догруженные страницы «Смотрят сейчас» — лента продолжается вниз.
+            ForEach(Array(extraWatching.enumerated()), id: \.offset) { _, page in
+                PosterCarousel(releases: page)
+            }
             if hub.interesting?.isEmpty != false, hub.watching?.isEmpty != false,
-               hub.discussing?.isEmpty != false, hub.collections?.isEmpty != false,
+               hub.discussing?.isEmpty != false, weeklyCollections.isEmpty,
                hub.comments?.isEmpty != false {
                 EmptyStateView(icon: "rectangle.on.rectangle.slash", text: "Обзор сейчас пуст.")
             }
@@ -151,64 +157,217 @@ struct DiscoverSkeleton: View {
 
 // MARK: - Большие баннеры
 
-/// Карусель баннеров обзора как в Anixart: карточка 16:9 почти во всю ширину,
-/// заголовок и описание под ней, без обводки.
+/// Карусель баннеров как в Anixart: карточка 16:9 с заголовком и описанием под ней,
+/// сама перелистывается каждые 5 секунд, внизу постера бежит полоска-таймер.
+/// Тап открывает релиз из поля action.
 struct BannerCarousel: View {
     let banners: [HubBanner]
     let cardWidth: CGFloat
     @EnvironmentObject private var settings: SettingsStore
+    @State private var currentID: Int?
+    @State private var progress: CGFloat = 0
+
+    private let slideDuration: Double = 5
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 14) {
                 ForEach(banners) { banner in
-                    VStack(alignment: .leading, spacing: 10) {
-                        Group {
-                            if let url = banner.imageURL {
-                                AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.25))) { phase in
-                                    if case .success(let image) = phase {
-                                        image.resizable().scaledToFill()
-                                    } else {
-                                        Color.white.opacity(0.06)
-                                    }
-                                }
-                            } else {
-                                Color.white.opacity(0.06)
+                    Group {
+                        if let releaseID = banner.releaseID {
+                            NavigationLink {
+                                ReleaseLoaderView(releaseID: releaseID)
+                            } label: {
+                                bannerCard(banner)
                             }
+                            .buttonStyle(.plain)
+                        } else {
+                            bannerCard(banner)
                         }
-                        .frame(width: cardWidth, height: cardWidth * 9 / 16)
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: CGFloat(settings.cardCorner) + 4, style: .continuous))
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            if let title = banner.title, !title.isEmpty {
-                                Text(title)
-                                    .font(.system(size: 20, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                            }
-                            if let description = banner.description, !description.isEmpty {
-                                Text(description)
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(.white.opacity(0.62))
-                                    .lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                            }
-                        }
-                        .frame(width: cardWidth, alignment: .leading)
                     }
+                    .id(banner.id)
                     .frame(width: cardWidth, alignment: .leading)
                 }
             }
+            .scrollTargetLayout()
             .padding(.horizontal, 20)
         }
+        .scrollTargetBehavior(.viewAligned)
+        .scrollPosition(id: $currentID)
+        .onAppear {
+            if currentID == nil { currentID = banners.first?.id }
+        }
+        .task(id: currentID) {
+            await autoAdvance()
+        }
+    }
+
+    private func autoAdvance() async {
+        progress = 0
+        guard banners.count > 1 else { return }
+        withAnimation(.linear(duration: slideDuration)) { progress = 1 }
+        try? await Task.sleep(nanoseconds: UInt64(slideDuration * 1_000_000_000))
+        if Task.isCancelled { return }
+        guard let currentID, let index = banners.firstIndex(where: { $0.id == currentID }) else { return }
+        let next = banners[(index + 1) % banners.count]
+        withAnimation(.smooth(duration: 0.4)) { self.currentID = next.id }
+    }
+
+    private func bannerCard(_ banner: HubBanner) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Group {
+                if let url = banner.imageURL {
+                    AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.25))) { phase in
+                        if case .success(let image) = phase {
+                            image.resizable().scaledToFill()
+                        } else {
+                            Color.white.opacity(0.06)
+                        }
+                    }
+                } else {
+                    Color.white.opacity(0.06)
+                }
+            }
+            .frame(width: cardWidth, height: cardWidth * 9 / 16)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: CGFloat(settings.cardCorner) + 4, style: .continuous))
+            .overlay(alignment: .bottom) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.28))
+                        Capsule()
+                            .fill(Color.white.opacity(0.95))
+                            .frame(width: geo.size.width * (banners.count > 1 ? max(0, min(1, progress)) : 0))
+                    }
+                }
+                .frame(height: 3)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+                .opacity(banners.count > 1 && currentID == banner.id ? 1 : 0)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                if let title = banner.title, !title.isEmpty {
+                    Text(title)
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                if let description = banner.description, !description.isEmpty {
+                    Text(description)
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.62))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .frame(width: cardWidth, alignment: .leading)
+        }
+    }
+}
+
+/// Открывает релиз по id (нужно для баннеров: у них есть только id).
+struct ReleaseLoaderView: View {
+    let releaseID: Int
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var release: Release?
+    @State private var errorText: String?
+
+    private let api = AnixartAPI()
+
+    var body: some View {
+        Group {
+            if let release {
+                ReleaseDetailView(initial: release)
+            } else if let errorText {
+                ZStack {
+                    ThemeBackground()
+                    LoadStateView(message: errorText) { Task { await load() } }
+                }
+            } else {
+                ZStack {
+                    ThemeBackground()
+                    ProgressView().tint(settings.theme.accent)
+                }
+            }
+        }
+        .task { if release == nil { await load() } }
+    }
+
+    private func load() async {
+        errorText = nil
+        do {
+            release = try await api.release(id: releaseID)
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Коллекции недели (collection/hub -> weekly)
+
+/// Полный список коллекций недели.
+struct WeeklyCollectionsView: View {
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var collections: [AniCollection] = []
+    @State private var isLoading = true
+    @State private var errorText: String?
+
+    private let api = AnixartAPI()
+    private let columns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12)
+    ]
+
+    var body: some View {
+        ZStack {
+            ThemeBackground()
+            ScrollView {
+                if isLoading && collections.isEmpty {
+                    ProgressView()
+                        .tint(settings.theme.accent)
+                        .padding(.top, 50)
+                } else if let errorText, collections.isEmpty {
+                    LoadStateView(message: errorText) { Task { await load() } }
+                } else if collections.isEmpty {
+                    EmptyStateView(icon: "rectangle.stack", text: "Коллекций недели пока нет.")
+                } else {
+                    LazyVGrid(columns: columns, spacing: 16) {
+                        ForEach(collections) { collection in
+                            NavigationLink(value: collection) {
+                                CollectionCard(collection: collection)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
+        .navigationTitle("Коллекции недели")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .task { if collections.isEmpty { await load() } }
+    }
+
+    private func load() async {
+        isLoading = true
+        errorText = nil
+        do {
+            collections = try await api.weeklyCollections()
+        } catch {
+            errorText = error.localizedDescription
+        }
+        isLoading = false
     }
 }
 
 // MARK: - Комментарии недели
 
-/// Комментарии недели: удобные карточки во всю ширину, сначала 4, остальные по кнопке.
+/// Удобные карточки во всю ширину: сначала 3, остальные по кнопке.
 struct CommentWeekList: View {
     let comments: [HubComment]
     @State private var showAll = false
@@ -220,14 +379,7 @@ struct CommentWeekList: View {
     var body: some View {
         VStack(spacing: 10) {
             ForEach(visible) { comment in
-                if let release = comment.release {
-                    NavigationLink(value: release) {
-                        CommentCard(comment: comment, release: release)
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    CommentCard(comment: comment, release: nil)
-                }
+                CommentCard(comment: comment, release: comment.release)
             }
             if comments.count > 3 {
                 Button {
@@ -249,7 +401,14 @@ struct CommentWeekList: View {
 struct CommentCard: View {
     let comment: HubComment
     let release: Release?
+    @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var settings: SettingsStore
+    @State private var voted = false
+    @State private var voteCount = 0
+    @State private var voting = false
+    @State private var hint: String?
+
+    private let api = AnixartAPI()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -268,15 +427,7 @@ struct CommentCard: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if let votes = comment.voteCount, votes > 0 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "hand.thumbsup")
-                            .font(.system(size: 11))
-                        Text("\(votes)")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .foregroundStyle(.white.opacity(0.5))
-                }
+                likeButton
             }
 
             Text(comment.isDeleted == true ? "Комментарий удалён" : (comment.message ?? ""))
@@ -287,22 +438,31 @@ struct CommentCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+            if let hint {
+                Text(hint)
+                    .font(.system(size: 12))
+                    .foregroundStyle(settings.theme.accent)
+            }
+
             if let release {
-                HStack(spacing: 10) {
-                    PosterImage(url: release.posterURL, cornerRadius: 8)
-                        .frame(width: 34, height: 50)
-                    Text(release.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.8))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.35))
+                NavigationLink(value: release) {
+                    HStack(spacing: 10) {
+                        PosterImage(url: release.posterURL, cornerRadius: 8)
+                            .frame(width: 34, height: 50)
+                        Text(release.title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.8))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.35))
+                    }
+                    .padding(8)
+                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-                .padding(8)
-                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .buttonStyle(.plain)
             }
         }
         .padding(14)
@@ -315,6 +475,66 @@ struct CommentCard: View {
             RoundedRectangle(cornerRadius: CGFloat(settings.cardCorner), style: .continuous)
                 .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
         )
+        .onAppear {
+            if !voting {
+                voted = (comment.vote ?? 0) == 1
+                voteCount = comment.voteCount ?? 0
+            }
+        }
+    }
+
+    private var likeButton: some View {
+        Button {
+            Task { await toggleVote() }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: voted ? "hand.thumbsup.fill" : "hand.thumbsup")
+                    .font(.system(size: 12, weight: .semibold))
+                Text("\(voteCount)")
+                    .font(.system(size: 13, weight: .semibold))
+                    .contentTransition(.numericText())
+            }
+            .foregroundStyle(voted ? settings.theme.accent : .white.opacity(0.55))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .background(
+                voted ? settings.theme.accent.opacity(0.16) : Color.white.opacity(0.07),
+                in: Capsule()
+            )
+            .scaleEffect(voting ? 0.92 : 1)
+            .animation(.smooth(duration: 0.2), value: voting)
+            .animation(.smooth(duration: 0.2), value: voted)
+        }
+        .buttonStyle(.plain)
+        .disabled(voting || comment.canLike == false)
+        .accessibilityLabel(voted ? "Убрать лайк" : "Лайк")
+    }
+
+    private func toggleVote() async {
+        guard !voting else { return }
+        hint = nil
+        guard session.token != nil else {
+            hint = "Войдите в аккаунт, чтобы ставить лайки."
+            return
+        }
+        voting = true
+        let wasVoted = voted
+        let previousCount = voteCount
+        let next = wasVoted ? 0 : 1
+        withAnimation(.smooth(duration: 0.2)) {
+            voted = !wasVoted
+            voteCount = max(0, previousCount + (wasVoted ? -1 : 1))
+        }
+        do {
+            try await api.voteComment(commentID: comment.id, vote: next)
+        } catch {
+            withAnimation(.smooth(duration: 0.2)) {
+                voted = wasVoted
+                voteCount = previousCount
+            }
+            hint = error.localizedDescription
+        }
+        voting = false
     }
 }
 
