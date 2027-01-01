@@ -1,42 +1,43 @@
 import SwiftUI
 
-/// Вкладка «Обзор» как в Anixart: популярное, расписание, коллекции, фильтр и случайный релиз.
+/// Вкладка «Обзор» как в Anixart: большие баннеры, ряд плиток-разделов
+/// и лента блоков (смотрят сейчас, обсуждают, популярные коллекции).
 struct DiscoverView: View {
-    enum Mode: String, CaseIterable, Hashable {
-        case popular = "Популярное"
-        case schedule = "Расписание"
-        case collections = "Коллекции"
-        case filter = "Фильтр"
-        case random = "Случайное"
-    }
-
     @EnvironmentObject private var settings: SettingsStore
-    @State private var mode: Mode = .popular
+    @State private var hub: DiscoverHub?
+    @State private var isLoading = true
+    @State private var errorText: String?
+
+    private let api = AnixartAPI()
 
     var body: some View {
         ZStack {
             ThemeBackground()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    ChipBar(items: Mode.allCases, selection: $mode, title: { $0.rawValue })
-                        .padding(.top, 4)
+            GeometryReader { geo in
+                let bannerWidth = max(220, geo.size.width - 40)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        if let errorText, hub == nil {
+                            LoadStateView(message: errorText) { Task { await load() } }
+                        } else if isLoading && hub == nil {
+                            DiscoverSkeleton(bannerWidth: bannerWidth)
+                        } else if let banners = hub?.interesting, !banners.isEmpty {
+                            BannerCarousel(banners: banners, cardWidth: bannerWidth)
+                        }
 
-                    switch mode {
-                    case .popular:
-                        DiscoverPopularView()
-                    case .schedule:
-                        ScheduleView()
-                    case .collections:
-                        CollectionsListView()
-                    case .filter:
-                        FilterView()
-                    case .random:
-                        RandomReleaseView()
+                        QuickTiles()
+                            .padding(.horizontal, 16)
+
+                        if let hub {
+                            DiscoverHubFeed(hub: hub)
+                        }
                     }
+                    .padding(.top, 4)
+                    .padding(.bottom, 120)
                 }
-                .padding(.bottom, 120)
+                .scrollIndicators(.hidden)
+                .refreshable { await load() }
             }
-            .scrollIndicators(.hidden)
         }
         .navigationTitle("Обзор")
         .navigationBarTitleDisplayMode(.large)
@@ -46,49 +47,7 @@ struct DiscoverView: View {
                 ProfileAvatarButton()
             }
         }
-    }
-}
-
-// MARK: - Популярное (discover/hub)
-
-struct DiscoverPopularView: View {
-    @EnvironmentObject private var settings: SettingsStore
-    @State private var hub: DiscoverHub?
-    @State private var isLoading = true
-    @State private var errorText: String?
-
-    private let api = AnixartAPI()
-
-    var body: some View {
-        LazyVStack(alignment: .leading, spacing: 14) {
-            if let errorText {
-                LoadStateView(message: errorText) { Task { await load() } }
-            } else if isLoading && hub == nil {
-                DiscoverSkeleton()
-            } else if let hub {
-                if let banners = hub.interesting, !banners.isEmpty {
-                    BannerCarousel(banners: banners)
-                }
-                if let watching = hub.watching, !watching.isEmpty {
-                    SectionTitle(text: "Смотрят сейчас")
-                    PosterGrid(releases: watching)
-                }
-                if let discussing = hub.discussing, !discussing.isEmpty {
-                    SectionTitle(text: "Обсуждают")
-                    PosterGrid(releases: discussing)
-                }
-                if let collections = hub.collections, !collections.isEmpty {
-                    SectionTitle(text: "Популярные коллекции")
-                    CollectionsRow(collections: Array(collections.prefix(10)))
-                }
-                if hub.interesting?.isEmpty != false, hub.watching?.isEmpty != false,
-                   hub.collections?.isEmpty != false {
-                    EmptyStateView(icon: "rectangle.on.rectangle.slash", text: "Обзор сейчас пуст.")
-                }
-            }
-        }
         .task { if hub == nil { await load() } }
-        .refreshable { await load() }
     }
 
     private func load() async {
@@ -103,19 +62,203 @@ struct DiscoverPopularView: View {
     }
 }
 
-struct DiscoverSkeleton: View {
+// MARK: - Плитки разделов
+
+/// Пять плиток быстрых разделов: популярное, расписание, коллекции, фильтр, рандом.
+struct QuickTiles: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color.white.opacity(0.07))
-                .frame(height: 180)
-                .shimmer()
-                .padding(.horizontal, 16)
-            HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 8) {
+            tile(title: "Популярное", icon: "flame.fill") { PopularCatalogView() }
+            tile(title: "Расписание", icon: "calendar") {
+                DiscoverScreen(title: "Расписание") { ScheduleView() }
+            }
+            tile(title: "Коллекции", icon: "list.bullet.rectangle") {
+                DiscoverScreen(title: "Коллекции") { CollectionsListView() }
+            }
+            tile(title: "Фильтр", icon: "slider.horizontal.3") {
+                DiscoverScreen(title: "Фильтр") { FilterView() }
+            }
+            tile(title: "Рандом", icon: "shuffle") {
+                DiscoverScreen(title: "Случайное") { RandomReleaseView() }
+            }
+        }
+    }
+
+    private func tile<Destination: View>(
+        title: String,
+        icon: String,
+        @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        NavigationLink(destination: destination()) {
+            TileLabel(title: title, icon: icon)
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct TileLabel: View {
+    let title: String
+    let icon: String
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var pressed = false
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(settings.theme.accent)
+                .frame(maxWidth: .infinity)
+                .aspectRatio(1, contentMode: .fit)
+                .background(
+                    Color.white.opacity(0.09),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                )
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.88))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .scaleEffect(pressed ? 0.94 : 1)
+        .animation(settings.animation, value: pressed)
+        .onLongPressGesture(minimumDuration: 0.01, pressing: { isPressing in
+            pressed = isPressing
+        }, perform: {})
+    }
+}
+
+// MARK: - Лента блоков (discover/hub)
+
+struct DiscoverHubFeed: View {
+    let hub: DiscoverHub
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            if let watching = hub.watching, !watching.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    DiscoverSectionHeader(title: "Смотрят сейчас") {
+                        WatchingAllView()
+                    }
+                    PosterCarousel(releases: watching)
+                }
+            }
+            if let discussing = hub.discussing, !discussing.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    DiscoverSectionHeader(title: "Обсуждают")
+                    PosterCarousel(releases: discussing)
+                }
+            }
+            if let collections = hub.collections, !collections.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    DiscoverSectionHeader(title: "Популярные коллекции") {
+                        DiscoverScreen(title: "Коллекции") { CollectionsListView() }
+                    }
+                    CollectionsRow(collections: Array(collections.prefix(10)))
+                }
+            }
+            if hub.interesting?.isEmpty != false, hub.watching?.isEmpty != false,
+               hub.discussing?.isEmpty != false, hub.collections?.isEmpty != false {
+                EmptyStateView(icon: "rectangle.on.rectangle.slash", text: "Обзор сейчас пуст.")
+            }
+        }
+    }
+}
+
+/// Заголовок блока обзора с необязательной ссылкой «Показать все» справа.
+struct DiscoverSectionHeader<Destination: View>: View {
+    let title: String
+    @ViewBuilder var destination: () -> Destination
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+            Spacer(minLength: 12)
+            NavigationLink(destination: destination()) {
+                Text("Показать все")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(settings.theme.accent)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+    }
+}
+
+extension DiscoverSectionHeader where Destination == EmptyView {
+    init(title: String) {
+        self.title = title
+        self.destination = { EmptyView() }
+    }
+}
+
+/// Горизонтальная карусель постеров.
+struct PosterCarousel: View {
+    let releases: [Release]
+    @EnvironmentObject private var settings: SettingsStore
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(releases) { release in
+                    NavigationLink(value: release) {
+                        PosterTile(release: release)
+                            .frame(width: 132)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .animation(settings.animation, value: releases.count)
+    }
+}
+
+// MARK: - Скелетон загрузки
+
+struct DiscoverSkeleton: View {
+    let bannerWidth: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 10) {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .frame(width: bannerWidth, height: bannerWidth * 9 / 16)
+                    .shimmer()
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .frame(width: bannerWidth * 0.6, height: 18)
+                    .shimmer()
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.white.opacity(0.05))
+                    .frame(width: bannerWidth * 0.8, height: 13)
+                    .shimmer()
+            }
+            .padding(.horizontal, 20)
+
+            HStack(spacing: 8) {
+                ForEach(0..<5, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Color.white.opacity(0.07))
+                        .aspectRatio(1, contentMode: .fit)
+                        .shimmer()
+                }
+            }
+            .padding(.horizontal, 16)
+
+            HStack(alignment: .top, spacing: 12) {
                 ForEach(0..<3, id: \.self) { _ in
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(Color.white.opacity(0.07))
-                        .aspectRatio(2.0 / 3.0, contentMode: .fit)
+                        .frame(width: 132, height: 198)
                         .shimmer()
                 }
             }
@@ -124,16 +267,19 @@ struct DiscoverSkeleton: View {
     }
 }
 
-/// Лента-карусель баннеров обзора.
+// MARK: - Большие баннеры
+
+/// Карусель баннеров обзора: карточка почти во всю ширину, заголовок и описание под ней.
 struct BannerCarousel: View {
     let banners: [HubBanner]
+    let cardWidth: CGFloat
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 14) {
                 ForEach(banners) { banner in
-                    ZStack(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 10) {
                         Group {
                             if let url = banner.imageURL {
                                 AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.25))) { phase in
@@ -147,37 +293,36 @@ struct BannerCarousel: View {
                                 Color.white.opacity(0.06)
                             }
                         }
-                        .frame(width: 280, height: 160)
+                        .frame(width: cardWidth, height: cardWidth * 9 / 16)
                         .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: CGFloat(settings.cardCorner) + 6, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: CGFloat(settings.cardCorner) + 6, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                        )
 
-                        LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
-                            .frame(width: 280, height: 160)
-
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             if let title = banner.title, !title.isEmpty {
                                 Text(title)
-                                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                                    .font(.system(size: 19, weight: .bold, design: .rounded))
                                     .foregroundStyle(.white)
                                     .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
                             }
                             if let description = banner.description, !description.isEmpty {
                                 Text(description)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.white.opacity(0.75))
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(.white.opacity(0.62))
                                     .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
                             }
                         }
-                        .padding(12)
+                        .frame(width: cardWidth, alignment: .leading)
                     }
-                    .frame(width: 280, height: 160)
-                    .clipShape(RoundedRectangle(cornerRadius: CGFloat(settings.cardCorner) + 4, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: CGFloat(settings.cardCorner) + 4, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-                    )
+                    .frame(width: cardWidth, alignment: .leading)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
         }
     }
 }
