@@ -2,7 +2,7 @@ import Foundation
 import AVFoundation
 import Combine
 
-/// Движок плеера: AVPlayer, при включённом улучшении кадры выводит GPU (Metal).
+/// Движок плеера: AVPlayer со своим интерфейсом.
 /// Если ссылки извлечь не удалось, отдаёт страницу источника во встроенное окно.
 @MainActor
 final class PlayerEngine: NSObject, ObservableObject {
@@ -34,13 +34,6 @@ final class PlayerEngine: NSObject, ObservableObject {
 
     let player = AVPlayer()
 
-    enum Backend { case av, enhanced }
-    /// Куда выводится видео: обычный слой AVPlayer или улучшенный вывод через GPU.
-    @Published var backend: Backend = .av
-    /// Улучшение картинки: выкл, мягкий, сильный.
-    @Published var enhance: PlayerEnhance = .off
-    let enhancedView = EnhancedVideoView()
-
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var itemStatus: NSKeyValueObservation?
@@ -54,9 +47,6 @@ final class PlayerEngine: NSObject, ObservableObject {
         super.init()
         if let saved = UserDefaults.standard.object(forKey: "player.speed") as? Float, saved > 0 {
             speed = saved
-        }
-        if let e = PlayerEnhance(rawValue: UserDefaults.standard.integer(forKey: "player.enhance")) {
-            enhance = e
         }
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] t in
@@ -80,8 +70,6 @@ final class PlayerEngine: NSObject, ObservableObject {
 
     func reset() {
         bufferTask?.cancel()
-        enhancedView.detach()
-        backend = .av
         itemStatus?.invalidate()
         endObserver.map { NotificationCenter.default.removeObserver($0) }
         endObserver = nil
@@ -130,32 +118,40 @@ final class PlayerEngine: NSObject, ObservableObject {
         }
     }
 
-    // MARK: - Воспроизведение
-
-    func start(_ q: PlayableQuality, at time: Double) {
-        startAV(q, at: time)
-    }
-
-    /// Переключает улучшение картинки и перезапускает текущую серию с нужным выводом.
-    func setEnhance(_ e: PlayerEnhance) {
-        guard e != enhance else { return }
-        enhance = e
-        UserDefaults.standard.set(e.rawValue, forKey: "player.enhance")
-        if let q = selectedQuality, phase == .playing {
-            start(q, at: position)
+    /// Загружает серию из плеера Animelib (прямые mp4, качество до 4К).
+    func load(animelibEpisodeID: Int, startAt saved: Double) async {
+        let token = UUID()
+        loadToken = token
+        reset()
+        pageURL = nil
+        phase = .loading
+        do {
+            let stream = try await AnimelibAPI.stream(episodeID: animelibEpisodeID)
+            guard loadToken == token else { return }
+            headers = stream.headers
+            qualities = stream.qualities
+            let preferred = UserDefaults.standard.integer(forKey: "player.height")
+            let pick = stream.qualities.first(where: { $0.height == preferred })
+                ?? stream.qualities.first(where: { $0.height <= 1080 })
+                ?? stream.qualities[0]
+            start(pick, at: saved)
+        } catch {
+            guard loadToken == token else { return }
+            phase = .failed(error.localizedDescription)
         }
     }
 
-    private func startAV(_ q: PlayableQuality, at time: Double) {
-        enhancedView.detach()
-        backend = enhance == .off ? .av : .enhanced
+    // MARK: - Воспроизведение
+
+    func start(_ q: PlayableQuality, at time: Double) {
+        startPlayback(q, at: time)
+    }
+
+    private func startPlayback(_ q: PlayableQuality, at time: Double) {
         selectedQuality = q
         attempted.insert(q.id)
         let asset = AVURLAsset(url: q.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         let item = AVPlayerItem(asset: asset)
-        if enhance != .off {
-            enhancedView.attach(to: item)
-        }
         itemStatus?.invalidate()
         isBuffering = true
         duration = 0
