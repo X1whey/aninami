@@ -150,7 +150,14 @@ final class PlayerEngine: NSObject, ObservableObject {
     private func startPlayback(_ q: PlayableQuality, at time: Double) {
         selectedQuality = q
         attempted.insert(q.id)
-        let asset = AVURLAsset(url: q.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        let asset: AVURLAsset
+        if let proxied = AnimelibResourceLoader.proxiedURL(q.url) {
+            let a = AVURLAsset(url: proxied)
+            a.resourceLoader.setDelegate(AnimelibResourceLoader.shared, queue: .main)
+            asset = a
+        } else {
+            asset = AVURLAsset(url: q.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        }
         let item = AVPlayerItem(asset: asset)
         itemStatus?.invalidate()
         isBuffering = true
