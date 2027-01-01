@@ -175,8 +175,8 @@ struct PlayerView: View {
             }
             .padding(.horizontal, 32)
         default:
-            if engine.backend == .mpv {
-                MPVSurface(view: engine.mpvView, mode: fillMode)
+            if engine.backend == .enhanced {
+                EnhancedSurface(view: engine.enhancedView, mode: fillMode, sharpness: engine.enhance.sharpness)
                     .ignoresSafeArea()
             } else {
                 PlayerSurface(
@@ -518,7 +518,7 @@ struct PlayerView: View {
         }
     }
 
-    /// Настройки плеера: скорость и улучшение картинки Anime4K.
+    /// Настройки плеера: скорость и улучшение картинки.
     private var settingsButton: some View {
         Menu {
             Section("Скорость воспроизведения") {
@@ -531,7 +531,7 @@ struct PlayerView: View {
             Section("Улучшение картинки") {
                 ForEach(PlayerEnhance.allCases, id: \.rawValue) { e in
                     Button { engine.setEnhance(e) } label: {
-                        Text((e == .off ? "Выкл (AVPlayer)" : e.title) + (engine.enhance == e ? " ✓" : ""))
+                        Text((e == .off ? "Выкл" : e.title) + (engine.enhance == e ? " ✓" : ""))
                     }
                 }
             }
