@@ -19,7 +19,7 @@ struct PlayerView: View {
     @State private var loadingKey = ""
     @State private var dragging = false
     @State private var dragValue: Double = 0
-    @State private var landscape = false
+    @State private var landscape = true
     @State private var watchedSent = Set<String>()
     @State private var haptic = 0
 
@@ -55,7 +55,7 @@ struct PlayerView: View {
         .task { await trackProgress() }
         .onAppear {
             engine.onEnded = { Task { await handleEnded() } }
-            OrientationLock.set(.portrait)
+            OrientationLock.set(.landscapeRight)
         }
         .onDisappear {
             saveProgress()
