@@ -89,35 +89,90 @@ enum AnimelibAPI {
         return try JSONSerialization.jsonObject(with: data)
     }
 
-    /// Находит id тайтла на Animelib по названию из Anixart.
-    static func animeID(title: String) async throws -> Int {
-        var comps = URLComponents(string: base + "/anime")!
-        comps.queryItems = [URLQueryItem(name: "q", value: title)]
-        guard let url = comps.url else { throw AnimelibError.notFound }
-        let obj = try await get(url, auth: false)
-        let list = ((obj as? [String: Any])?["data"] as? [[String: Any]]) ?? []
-        let needle = title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        func names(_ item: [String: Any]) -> [String] {
-            [item["rus_name"], item["name"], item["eng_name"]].compactMap { $0 as? String }.map { $0.lowercased() }
+    private static var cachedServers: [String: String]?
+
+    /// Адреса видеосерверов Animelib из /constants. У main путь начинается с /.аs/.
+    static func videoServers() async -> [String: String] {
+        if let cached = cachedServers { return cached }
+        let fallback = [
+            "main": "https://video1.cdnlibs.org/.%D0%B0s/",
+            "secondary_1": "https://video2.cdnlibs.org/",
+            "secondary_2": "https://video1.imglib.info/"
+        ]
+        if let url = URL(string: base + "/constants?fields[]=videoServers"),
+           let obj = try? await get(url, auth: false),
+           let data = (obj as? [String: Any])?["data"] as? [String: Any],
+           let list = data["videoServers"] as? [[String: Any]] {
+            var map: [String: String] = [:]
+            for item in list {
+                if let id = item["id"] as? String, let u = item["url"] as? String, !u.isEmpty { map[id] = u }
+            }
+            if !map.isEmpty {
+                cachedServers = map
+                return map
+            }
         }
-        if let exact = list.first(where: { names($0).contains(needle) }), let id = exact["id"] as? Int {
-            return id
+        return fallback
+    }
+
+    private static func normalized(_ s: String) -> String {
+        let lower = s.lowercased().replacingOccurrences(of: "ё", with: "е")
+        let parts = lower.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        return parts.joined(separator: " ")
+    }
+
+    /// Серии тайтла в виде обычных эпизодов Aninami: position = номер серии.
+    /// Ищет по русскому и оригинальному названию, перебирает кандидатов по похожести
+    /// и берёт первого, у кого реально есть серии.
+    static func episodes(title: String, originalTitle: String? = nil) async throws -> [ReleaseEpisode] {
+        var queries: [String] = []
+        for q in [title, originalTitle ?? ""] {
+            let t = q.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty, !queries.contains(t) { queries.append(t) }
         }
-        if let prefix = list.first(where: { item in names(item).contains(where: { $0.hasPrefix(needle) || needle.hasPrefix($0) }) }),
-           let id = prefix["id"] as? Int {
-            return id
+        var candidates: [(id: Int, score: Int)] = []
+        var seen = Set<Int>()
+        for q in queries {
+            var comps = URLComponents(string: base + "/anime")!
+            comps.queryItems = [URLQueryItem(name: "q", value: q)]
+            guard let url = comps.url, let obj = try? await get(url, auth: false) else { continue }
+            let list = ((obj as? [String: Any])?["data"] as? [[String: Any]]) ?? []
+            let needle = normalized(q)
+            for item in list {
+                guard let id = item["id"] as? Int, !seen.contains(id) else { continue }
+                let names = [item["rus_name"], item["name"], item["eng_name"]]
+                    .compactMap { $0 as? String }.map(normalized).filter { !$0.isEmpty }
+                var score = 0
+                if names.contains(needle) {
+                    score = 100
+                } else if names.contains(where: { $0.hasPrefix(needle + " ") || $0.contains(needle) }) {
+                    score = 60
+                } else if names.contains(where: { needle.hasPrefix($0) || $0.hasPrefix(needle) }) {
+                    score = 35
+                } else {
+                    score = 10
+                }
+                let raw = names.joined(separator: " ")
+                if raw.contains("обзор") || raw.contains("рекап") || raw.contains("recap") || raw.contains("за минут") {
+                    score -= 45
+                }
+                if raw.contains("фильм") || raw.contains("movie") { score -= 10 }
+                if let eps = item["episodes_count"] as? Int, eps == 0 { score -= 30 }
+                seen.insert(id)
+                candidates.append((id, score))
+            }
         }
-        if let first = list.first, let id = first["id"] as? Int {
-            return id
+        for c in candidates.sorted(by: { $0.score > $1.score }) {
+            if let eps = try? await episodeList(animeID: c.id), !eps.isEmpty {
+                return eps
+            }
         }
         throw AnimelibError.notFound
     }
 
-    /// Серии тайтла в виде обычных эпизодов Aninami: position = номер серии.
-    static func episodes(title: String) async throws -> [ReleaseEpisode] {
-        let aid = try await animeID(title: title)
+    private static func episodeList(animeID: Int) async throws -> [ReleaseEpisode] {
         var comps = URLComponents(string: base + "/episodes")!
-        comps.queryItems = [URLQueryItem(name: "anime_id", value: String(aid))]
+        comps.queryItems = [URLQueryItem(name: "anime_id", value: String(animeID))]
         guard let url = comps.url else { throw AnimelibError.notFound }
         let obj = try await get(url, auth: false)
         let list = ((obj as? [String: Any])?["data"] as? [[String: Any]]) ?? []
@@ -137,32 +192,51 @@ enum AnimelibAPI {
                 playbackPosition: nil
             ))
         }
-        guard !result.isEmpty else { throw AnimelibError.notFound }
         return result.sorted { $0.position < $1.position }
     }
 
     /// Прямые ссылки на серию из плеера Animelib (качества 360..2160).
-    static func stream(episodeID: Int) async throws -> PreparedStream {
+    static func stream(episodeID: Int, preferredTeam: String? = nil) async throws -> PreparedStream {
         guard AnimelibTokenStore.token != nil else { throw AnimelibError.notLoggedIn }
         guard let url = URL(string: base + "/episodes/\(episodeID)?") else { throw AnimelibError.empty }
         let obj = try await get(url)
         let data = (obj as? [String: Any])?["data"] as? [String: Any]
         let players = (data?["players"] as? [[String: Any]]) ?? []
-        let own = players.filter { (($0["player"] as? String) ?? "") == "Animelib" && $0["video"] != nil }
-        guard !own.isEmpty else { throw AnimelibError.empty }
-        let preferred = own.first(where: { (($0["team"] as? [String: Any])?["name"] as? String) == "AniLibria.TV" }) ?? own[0]
-        let domain = (preferred["video_domain"] as? String) ?? "secondary_2"
-        let host: String
-        switch domain {
-        case "main": host = "https://video1.cdnlibs.org"
-        case "secondary_1": host = "https://video2.cdnlibs.org"
-        default: host = "https://video1.imglib.info"
+        let own = players.filter {
+            (($0["player"] as? String) ?? "") == "Animelib" && ($0["video"] as? [String: Any]) != nil
         }
+        guard !own.isEmpty else { throw AnimelibError.empty }
+        func teamName(_ p: [String: Any]) -> String {
+            ((p["team"] as? [String: Any])?["name"] as? String) ?? ""
+        }
+        var chosen: [String: Any]?
+        if let preferredTeam, !preferredTeam.isEmpty {
+            let want = normalized(preferredTeam)
+            chosen = own.first(where: { normalized(teamName($0)) == want })
+                ?? own.first(where: { normalized(teamName($0)).contains(want) || want.contains(normalized(teamName($0))) })
+        }
+        if chosen == nil {
+            chosen = own.first(where: { teamName($0) == "AniLibria.TV" }) ?? own[0]
+        }
+        guard let preferred = chosen else { throw AnimelibError.empty }
+        let servers = await videoServers()
+        let domain = (preferred["video_domain"] as? String) ?? "main"
+        var host = servers[domain] ?? servers["main"] ?? "https://video1.cdnlibs.org/.%D0%B0s/"
+        while host.hasSuffix("/") { host.removeLast() }
         let qualities = ((preferred["video"] as? [String: Any])?["quality"] as? [[String: Any]]) ?? []
         var out: [PlayableQuality] = []
         for q in qualities {
-            guard let href = q["href"] as? String, let h = q["quality"] as? Int else { continue }
-            let link = host + (href.hasPrefix("/") ? href : "/" + href)
+            guard let href = q["href"] as? String, !href.isEmpty else { continue }
+            let h: Int
+            if let v = q["quality"] as? Int { h = v }
+            else if let s = q["quality"] as? String, let v = Int(s) { h = v }
+            else { continue }
+            let link: String
+            if href.hasPrefix("http") {
+                link = href
+            } else {
+                link = host + (href.hasPrefix("/") ? href : "/" + href)
+            }
             guard let u = URL(string: link) else { continue }
             out.append(PlayableQuality(id: "\(h)", height: h, url: u))
         }
