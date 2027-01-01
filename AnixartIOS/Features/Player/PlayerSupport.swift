@@ -196,3 +196,53 @@ enum OrientationLock {
         }
     }
 }
+
+/// Список серий поверх плеера: выбрать серию и вернуться к видео.
+struct PlayerEpisodesSheet: View {
+    let episodes: [ReleaseEpisode]
+    let current: Int
+    let onPick: (Int) -> Void
+    let onClose: () -> Void
+
+    private let softWhite = Color(red: 0.894, green: 0.894, blue: 0.906)
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(episodes.sorted { $0.position < $1.position }, id: \.position) { ep in
+                    Button {
+                        onPick(ep.position)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text(ep.title.isEmpty ? "Серия \(ep.position)" : ep.title)
+                                .font(.system(size: 15, weight: ep.position == current ? .semibold : .regular))
+                                .foregroundStyle(softWhite)
+                                .lineLimit(2)
+                            Spacer(minLength: 8)
+                            if ep.position == current {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(softWhite)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(Color.white.opacity(0.06))
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.black.ignoresSafeArea())
+            .navigationTitle("Серии")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Готово") { onClose() }
+                        .foregroundStyle(softWhite)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .preferredColorScheme(.dark)
+    }
+}
