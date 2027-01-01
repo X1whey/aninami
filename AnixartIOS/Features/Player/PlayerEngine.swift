@@ -29,7 +29,6 @@ final class PlayerEngine: NSObject, ObservableObject {
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var itemStatus: NSKeyValueObservation?
-    private var hideTask: DispatchWorkItem?
     private var bufferTask: DispatchWorkItem?
     private var attempted = Set<String>()
     private var headers: [String: String] = [:]
@@ -111,7 +110,6 @@ final class PlayerEngine: NSObject, ObservableObject {
     func start(_ q: PlayableQuality, at time: Double) {
         selectedQuality = q
         attempted.insert(q.id)
-        activateAudio()
         let asset = AVURLAsset(url: q.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         let item = AVPlayerItem(asset: asset)
         itemStatus?.invalidate()
@@ -152,7 +150,6 @@ final class PlayerEngine: NSObject, ObservableObject {
                 guard let self else { return }
                 self.isPlaying = false
                 self.showControls = true
-                self.hideTask?.cancel()
                 self.onEnded?()
             }
         }
@@ -165,7 +162,6 @@ final class PlayerEngine: NSObject, ObservableObject {
         } else {
             play()
         }
-        scheduleHide()
     }
 
     private func startFailed(_ q: PlayableQuality) {
@@ -188,7 +184,6 @@ final class PlayerEngine: NSObject, ObservableObject {
         activateAudio()
         player.playImmediately(atRate: speed)
         isPlaying = true
-        scheduleHide()
     }
 
     /// Без категории playback AVPlayer молчит в беззвучном режиме и не играет в фоне.
@@ -202,7 +197,6 @@ final class PlayerEngine: NSObject, ObservableObject {
         player.pause()
         isPlaying = false
         showControls = true
-        hideTask?.cancel()
     }
 
     func togglePlay() {
@@ -214,7 +208,6 @@ final class PlayerEngine: NSObject, ObservableObject {
         let target = max(0, min(sec, maxValue))
         position = target
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-        scheduleHide()
     }
 
     func skip(_ delta: Double) {
@@ -224,25 +217,11 @@ final class PlayerEngine: NSObject, ObservableObject {
     func setSpeed(_ s: Float) {
         speed = s
         if isPlaying { player.rate = s }
-        scheduleHide()
     }
 
     // MARK: - Панель управления
 
-    func scheduleHide() {
-        hideTask?.cancel()
-        let task = DispatchWorkItem { [weak self] in
-            Task { @MainActor in
-                guard let self else { return }
-                if self.isPlaying { self.showControls = false }
-            }
-        }
-        hideTask = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5, execute: task)
-    }
-
     func toggleControls() {
         showControls.toggle()
-        if showControls { scheduleHide() }
     }
 }

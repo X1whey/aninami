@@ -39,13 +39,13 @@ struct PlayerSlider: View {
             let w = max(geo.size.width, 1)
             let ratio = max(0, min(1, (dragX.map { Double($0 / w) } ?? (maxValue > 0 ? value / maxValue : 0))))
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.28)).frame(height: 4)
-                Capsule().fill(accent).frame(width: w * ratio, height: 4)
+                Capsule().fill(Color.white.opacity(0.3)).frame(height: 5)
+                Capsule().fill(accent).frame(width: w * ratio, height: 5)
                 Circle()
                     .fill(Color.white)
-                    .frame(width: dragX == nil ? 14 : 18, height: dragX == nil ? 14 : 18)
+                    .frame(width: dragX == nil ? 16 : 22, height: dragX == nil ? 16 : 22)
                     .shadow(radius: 2)
-                    .offset(x: min(max(0, w * ratio - 9), max(0, w - 18)))
+                    .offset(x: min(max(0, w * ratio - 10), max(0, w - 20)))
             }
             .frame(height: 28)
             .contentShape(Rectangle())
