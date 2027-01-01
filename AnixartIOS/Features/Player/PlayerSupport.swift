@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import AVKit
 import WebKit
 import UIKit
 
@@ -35,12 +36,14 @@ enum VideoFillMode: Int, CaseIterable {
 struct PlayerSurface: UIViewRepresentable {
     let player: AVPlayer
     var mode: VideoFillMode = .fit
+    var onLayer: ((AVPlayerLayer) -> Void)? = nil
 
     func makeUIView(context: Context) -> PlayerLayerView {
         let v = PlayerLayerView()
         v.backgroundColor = .black
         v.playerLayer.player = player
         v.playerLayer.videoGravity = mode.gravity
+        onLayer?(v.playerLayer)
         return v
     }
 
@@ -53,6 +56,42 @@ struct PlayerSurface: UIViewRepresentable {
 final class PlayerLayerView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+
+/// Картинка в картинке: маленькое окно поверх других приложений.
+final class PiPController: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
+    @Published private(set) var isSupported = AVPictureInPictureController.isPictureInPictureSupported()
+    @Published private(set) var isActive = false
+    private var controller: AVPictureInPictureController?
+
+    func attach(layer: AVPlayerLayer) {
+        guard isSupported, controller == nil else { return }
+        if let c = AVPictureInPictureController(playerLayer: layer) {
+            c.delegate = self
+            controller = c
+        }
+    }
+
+    func toggle() {
+        guard let c = controller else { return }
+        if c.isPictureInPictureActive {
+            c.stopPictureInPicture()
+        } else {
+            c.startPictureInPicture()
+        }
+    }
+
+    func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) {
+        isActive = true
+    }
+
+    func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
+        isActive = false
+    }
+
+    func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+        isActive = false
+    }
 }
 
 /// Ползунок перемотки.
