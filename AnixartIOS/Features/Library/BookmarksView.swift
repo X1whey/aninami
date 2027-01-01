@@ -207,7 +207,7 @@ extension Release {
             source: nil, country: nil, studio: nil, director: nil, author: nil,
             duration: nil, releaseDate: nil, ageRating: nil, isFavorite: nil,
             isViewed: nil, profileListStatus: nil, lastViewEpisode: nil,
-            lastViewTimestamp: nil, isAdult: nil
+            lastViewTimestamp: nil, isAdult: nil, favoritesCount: nil, commentCount: nil
         )
     }
 }
