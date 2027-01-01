@@ -175,12 +175,17 @@ struct PlayerView: View {
             }
             .padding(.horizontal, 32)
         default:
-            PlayerSurface(
-                player: engine.player,
-                mode: fillMode,
-                onLayer: { layer in pip.attach(layer: layer) }
-            )
-            .ignoresSafeArea()
+            if engine.backend == .mpv {
+                MPVSurface(view: engine.mpvView, mode: fillMode)
+                    .ignoresSafeArea()
+            } else {
+                PlayerSurface(
+                    player: engine.player,
+                    mode: fillMode,
+                    onLayer: { layer in pip.attach(layer: layer) }
+                )
+                .ignoresSafeArea()
+            }
         }
     }
 
@@ -470,7 +475,7 @@ struct PlayerView: View {
             qualityButton
             settingsButton
             fillButton
-            if pip.isSupported {
+            if pip.isSupported && engine.backend == .av {
                 pipButton
             }
         }
@@ -513,13 +518,20 @@ struct PlayerView: View {
         }
     }
 
-    /// Настройки плеера. Пока внутри только скорость, дальше сюда добавится остальное.
+    /// Настройки плеера: скорость и улучшение картинки Anime4K.
     private var settingsButton: some View {
         Menu {
             Section("Скорость воспроизведения") {
                 ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { s in
                     Button { engine.setSpeed(s) } label: {
                         Text(speedLabel(s) + (engine.speed == s ? " ✓" : ""))
+                    }
+                }
+            }
+            Section("Улучшение картинки") {
+                ForEach(PlayerEnhance.allCases, id: \.rawValue) { e in
+                    Button { engine.setEnhance(e) } label: {
+                        Text((e == .off ? "Выкл (AVPlayer)" : e.title) + (engine.enhance == e ? " ✓" : ""))
                     }
                 }
             }
