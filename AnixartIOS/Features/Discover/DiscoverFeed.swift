@@ -464,7 +464,7 @@ struct CommentWeekList: View {
     var body: some View {
         VStack(spacing: 10) {
             ForEach(visible) { comment in
-                CommentCard(comment: comment, release: comment.release)
+                CommentCard(comment: comment)
             }
             if comments.count > 3 {
                 Button {
@@ -485,7 +485,7 @@ struct CommentWeekList: View {
 
 struct CommentCard: View {
     let comment: HubComment
-    let release: Release?
+    @State private var loadedRelease: Release?
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var settings: SettingsStore
     @State private var liked = false
@@ -494,6 +494,10 @@ struct CommentCard: View {
     @State private var hint: String?
 
     private let api = AnixartAPI()
+
+    /// В discover/hub release бывает числом (без названия и постера), тогда
+    /// догружаем релиз по комментарию через release/comment/{id}.
+    private var release: Release? { comment.release ?? loadedRelease }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -565,6 +569,10 @@ struct CommentCard: View {
                 liked = (comment.vote ?? 0) == CommentVote.like
                 voteCount = comment.voteCount ?? 0
             }
+        }
+        .task(id: comment.id) {
+            guard comment.release == nil, loadedRelease == nil else { return }
+            loadedRelease = try? await api.commentRelease(commentID: comment.id)
         }
     }
 
