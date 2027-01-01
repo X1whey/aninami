@@ -284,6 +284,10 @@ struct ReleaseDetailView: View {
     }
 
     private func toggleWatched(_ episode: ReleaseEpisode, watched: Bool) async {
+        if selectedSource?.id == AnimelibAPI.sourceID {
+            watchedOverride[episode.position] = !watched
+            return
+        }
         guard !watchBusy, let source = selectedSource else { return }
         watchBusy = true
         do {
@@ -347,7 +351,17 @@ struct ReleaseDetailView: View {
         episodesError = nil
         isLoadingEpisodes = true
         do {
-            let loaded = try await api.sources(releaseID: release.id, typeID: type.id)
+            var loaded = try await api.sources(releaseID: release.id, typeID: type.id)
+            if AnimelibTokenStore.token != nil {
+                loaded.append(ReleaseSource(
+                    id: AnimelibAPI.sourceID,
+                    name: AnimelibAPI.sourceName,
+                    episodesCount: nil,
+                    quality: 2160,
+                    isViewed: nil,
+                    pinned: nil
+                ))
+            }
             guard selectedType?.id == type.id else { return }
             sources = loaded
             if let first = loaded.first {
@@ -374,7 +388,12 @@ struct ReleaseDetailView: View {
         isLoadingEpisodes = true
         episodesError = nil
         do {
-            let loaded = try await api.episodes(releaseID: release.id, typeID: type.id, sourceID: source.id)
+            let loaded: [ReleaseEpisode]
+            if source.id == AnimelibAPI.sourceID {
+                loaded = try await AnimelibAPI.episodes(title: release.title)
+            } else {
+                loaded = try await api.episodes(releaseID: release.id, typeID: type.id, sourceID: source.id)
+            }
             if selectedType?.id == type.id, selectedSource?.id == source.id {
                 episodes = loaded.sorted { $0.position < $1.position }
             }

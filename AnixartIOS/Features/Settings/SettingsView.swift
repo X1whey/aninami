@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsStore
+    @State private var animelibLoggedIn = AnimelibTokenStore.token != nil
 
     private let themeColumns = [
         GridItem(.flexible(), spacing: 12),
@@ -15,6 +16,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     themesSection
                     appearanceSection
+                    animelibSection
                     aboutSection
                     resetButton
                 }
@@ -23,6 +25,7 @@ struct SettingsView: View {
             }
             .scrollIndicators(.hidden)
         }
+        .onAppear { animelibLoggedIn = AnimelibTokenStore.token != nil }
         .navigationTitle("Настройки")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -144,6 +147,49 @@ struct SettingsView: View {
             }
             Slider(value: value, in: range)
                 .tint(settings.theme.accent)
+        }
+    }
+
+    // MARK: - Animelib
+
+    private var animelibSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Источник Animelib")
+                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+            GlassCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(animelibLoggedIn
+                         ? "Аккаунт подключён. На странице релиза появится источник Animelib с качеством до 4К."
+                         : "Войдите в аккаунт Animelib, чтобы смотреть озвучки через плеер Animelib в качестве до 4К.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.7))
+                    if animelibLoggedIn {
+                        Button {
+                            AnimelibTokenStore.clear()
+                            animelibLoggedIn = false
+                        } label: {
+                            Text("Выйти")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(settings.theme.accent)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        NavigationLink {
+                            AnimelibLoginView()
+                        } label: {
+                            Text("Войти в Animelib")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .glassSurface(cornerRadius: 14, interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
