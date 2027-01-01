@@ -4,14 +4,34 @@ import Network
 /// Маленький локальный HTTP-прокси для видео Animelib.
 /// AVPlayer просит http://127.0.0.1:<port>/media/<base64url>,
 /// а прокси скачивает настоящий mp4 с Referer animelib.org и отдаёт поток с поддержкой Range.
-final class LocalMediaProxy: NSObject {
+/// Один общий пул соединений с CDN, отмена загрузки при закрытии соединения плеером
+/// и пауза чтения, пока предыдущий кусок не ушёл плееру.
+final class LocalMediaProxy: NSObject, URLSessionDataDelegate {
     static let shared = LocalMediaProxy()
 
     private let queue = DispatchQueue(label: "aninami.local.proxy")
+    private let delegateQueue: OperationQueue = {
+        let q = OperationQueue()
+        q.name = "aninami.local.proxy.session"
+        q.maxConcurrentOperationCount = 1
+        return q
+    }()
+    private let lock = NSLock()
     private var listener: NWListener?
     private var port: UInt16?
     private var waiters: [CheckedContinuation<UInt16?, Never>] = []
-    private var tasks: [ObjectIdentifier: ProxyTask] = [:]
+    private var active: [ObjectIdentifier: ProxyTask] = [:]
+    private var byTask: [Int: ProxyTask] = [:]
+
+    private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 6 * 60 * 60
+        config.httpMaximumConnectionsPerHost = 6
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
+        return URLSession(configuration: config, delegate: self, delegateQueue: delegateQueue)
+    }()
 
     private override init() { super.init() }
 
@@ -129,13 +149,11 @@ final class LocalMediaProxy: NSObject {
                 range = line.dropFirst("range:".count).trimmingCharacters(in: .whitespaces)
             }
         }
-        let key = ObjectIdentifier(connection)
-        let task = ProxyTask(connection: connection, target: target, range: range, isHead: method == "HEAD") { [weak self] in
-            guard let self else { return }
-            self.queue.async { self.tasks.removeValue(forKey: key) }
-        }
-        queue.async { self.tasks[key] = task }
-        task.start()
+        let task = ProxyTask(proxy: self, connection: connection, target: target, range: range, method: method)
+        lock.lock()
+        active[ObjectIdentifier(connection)] = task
+        lock.unlock()
+        task.start(session: session)
     }
 
     private func sendSimple(_ connection: NWConnection, status: String, body: String) {
@@ -155,79 +173,147 @@ final class LocalMediaProxy: NSObject {
               let str = String(data: data, encoding: .utf8) else { return nil }
         return URL(string: str)
     }
-}
 
-private final class ProxyTask: NSObject, URLSessionDataDelegate {
-    private let connection: NWConnection
-    private let target: URL
-    private let range: String?
-    private let isHead: Bool
-    private let onFinish: () -> Void
-    private var session: URLSession?
-    private var task: URLSessionDataTask?
-    private var headerSent = false
-    private var finished = false
+    // MARK: - URLSession
 
-    init(connection: NWConnection, target: URL, range: String?, isHead: Bool, onFinish: @escaping () -> Void) {
-        self.connection = connection
-        self.target = target
-        self.range = range
-        self.isHead = isHead
-        self.onFinish = onFinish
-        super.init()
+    fileprivate func register(_ dataTask: URLSessionDataTask, _ task: ProxyTask) {
+        lock.lock()
+        byTask[dataTask.taskIdentifier] = task
+        lock.unlock()
     }
 
-    func start() {
-        var req = URLRequest(url: target)
-        req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        req.setValue("https://animelib.org/", forHTTPHeaderField: "Referer")
-        req.setValue("https://animelib.org", forHTTPHeaderField: "Origin")
-        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-                     forHTTPHeaderField: "User-Agent")
-        if let range, !range.isEmpty {
-            req.setValue(range, forHTTPHeaderField: "Range")
-        }
-        if isHead { req.httpMethod = "HEAD" }
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 20
-        config.timeoutIntervalForResource = 600
-        let s = URLSession(configuration: config, delegate: self, delegateQueue: nil)
-        session = s
-        let t = s.dataTask(with: req)
-        task = t
-        t.resume()
+    fileprivate func unregister(_ dataTask: URLSessionDataTask?) {
+        guard let dataTask else { return }
+        lock.lock()
+        byTask.removeValue(forKey: dataTask.taskIdentifier)
+        lock.unlock()
+    }
+
+    fileprivate func release(_ connection: NWConnection) {
+        lock.lock()
+        active.removeValue(forKey: ObjectIdentifier(connection))
+        lock.unlock()
+    }
+
+    /// Возобновляет чтение на очереди делегата: так resume всегда идёт после suspend.
+    fileprivate func resume(_ dataTask: URLSessionDataTask?) {
+        guard let dataTask else { return }
+        delegateQueue.addOperation { dataTask.resume() }
+    }
+
+    private func task(for id: Int) -> ProxyTask? {
+        lock.lock()
+        defer { lock.unlock() }
+        return byTask[id]
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 || http.statusCode == 206 else {
+        guard let task = task(for: dataTask.taskIdentifier) else {
             completionHandler(.cancel)
-            let code = (response as? HTTPURLResponse)?.statusCode ?? 502
-            let text = "upstream \(code)"
-            let head = "HTTP/1.1 \(code == 403 ? "403 Forbidden" : "502 Bad Gateway")\r\nContent-Length: \(text.utf8.count)\r\nConnection: close\r\n\r\n"
-            connection.send(content: Data(head.utf8), completion: .contentProcessed({ _ in
-                self.connection.send(content: Data(text.utf8), contentContext: .finalMessage, isComplete: true, completion: .contentProcessed({ _ in
-                    self.connection.cancel()
-                    self.onFinish()
-                }))
-            }))
-            finished = true
+            return
+        }
+        task.receive(response: response, completionHandler: completionHandler)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        task(for: dataTask.taskIdentifier)?.receive(data: data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let dataTask = task as? URLSessionDataTask,
+              let proxyTask = self.task(for: dataTask.taskIdentifier) else { return }
+        unregister(dataTask)
+        proxyTask.complete(error: error)
+    }
+}
+
+private final class ProxyTask {
+    private let proxy: LocalMediaProxy
+    private let connection: NWConnection
+    private let target: URL
+    private let range: String?
+    private let method: String
+    private var dataTask: URLSessionDataTask?
+    private var headerSent = false
+    private var finished = false
+    private let stateLock = NSLock()
+
+    private let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+
+    init(proxy: LocalMediaProxy, connection: NWConnection, target: URL, range: String?, method: String) {
+        self.proxy = proxy
+        self.connection = connection
+        self.target = target
+        self.range = range
+        self.method = method
+    }
+
+    func start(session: URLSession) {
+        connection.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .failed, .cancelled:
+                self?.abort()
+            default:
+                break
+            }
+        }
+        var req = URLRequest(url: target)
+        req.httpMethod = method
+        req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        req.setValue("https://animelib.org/", forHTTPHeaderField: "Referer")
+        req.setValue("https://animelib.org", forHTTPHeaderField: "Origin")
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if let range, !range.isEmpty {
+            req.setValue(range, forHTTPHeaderField: "Range")
+        }
+        let t = session.dataTask(with: req)
+        dataTask = t
+        proxy.register(t, self)
+        t.resume()
+    }
+
+    func receive(response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let http = response as? HTTPURLResponse else {
+            fail(status: 502, text: "bad response")
+            completionHandler(.cancel)
+            return
+        }
+        let code = http.statusCode
+        let mime = (http.mimeType ?? "").lowercased()
+        let typeOK = mime.isEmpty || mime.hasPrefix("video/") || mime.contains("octet-stream") || mime.contains("mp4")
+        guard (code == 200 || code == 206), typeOK else {
+            let status: Int
+            switch code {
+            case 403: status = 403
+            case 404: status = 404
+            case 416: status = 416
+            default: status = 502
+            }
+            fail(status: status, text: "upstream \(code)")
+            completionHandler(.cancel)
+            return
+        }
+        stateLock.lock()
+        if finished {
+            stateLock.unlock()
+            completionHandler(.cancel)
             return
         }
         headerSent = true
-        let status = http.statusCode == 206 ? "206 Partial Content" : "200 OK"
+        stateLock.unlock()
+
         var fields: [String] = []
-        fields.append("HTTP/1.1 \(status)")
-        let mime = http.mimeType.map { $0.hasPrefix("video/") ? $0 : "video/mp4" } ?? "video/mp4"
-        fields.append("Content-Type: \(mime)")
+        fields.append("HTTP/1.1 \(code == 206 ? "206 Partial Content" : "200 OK")")
+        fields.append("Content-Type: \(mime.hasPrefix("video/") ? mime : "video/mp4")")
         fields.append("Accept-Ranges: bytes")
         fields.append("Connection: close")
         var length = http.expectedContentLength
         if let cr = http.value(forHTTPHeaderField: "Content-Range") {
             fields.append("Content-Range: \(cr)")
-            let parts = cr.split(separator: "/")
-            let rangePart = parts.first ?? ""
-            let r = rangePart.split(separator: "-")
+            let totalPart = cr.components(separatedBy: "/").first ?? ""
+            let cleaned = totalPart.replacingOccurrences(of: "bytes", with: "").trimmingCharacters(in: .whitespaces)
+            let r = cleaned.split(separator: "-")
             if r.count == 2, let a = Int64(r[0]), let b = Int64(r[1]) {
                 length = b - a + 1
             }
@@ -240,28 +326,94 @@ private final class ProxyTask: NSObject, URLSessionDataDelegate {
         completionHandler(.allow)
     }
 
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard headerSent, !isHead else { return }
-        connection.send(content: data, completion: .contentProcessed({ _ in }))
+    func receive(data: Data) {
+        guard method != "HEAD" else { return }
+        stateLock.lock()
+        if finished || !headerSent {
+            stateLock.unlock()
+            return
+        }
+        let t = dataTask
+        stateLock.unlock()
+        // Пауза чтения из сети, пока плеер не забрал предыдущий кусок.
+        t?.suspend()
+        connection.send(content: data, completion: .contentProcessed({ [weak self] error in
+            guard let self else { return }
+            if error != nil {
+                self.abort()
+            } else {
+                self.proxy.resume(self.dataTask)
+            }
+        }))
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        finish()
-    }
-
-    private func finish() {
-        guard !finished else { return }
+    func complete(error: Error?) {
+        stateLock.lock()
+        if finished {
+            stateLock.unlock()
+            return
+        }
+        let sent = headerSent
         finished = true
-        session?.finishTasksAndInvalidate()
-        session = nil
-        if headerSent && !isHead {
+        stateLock.unlock()
+        proxy.unregister(dataTask)
+        proxy.release(connection)
+        if !sent {
+            sendSimple(status: 502, text: "upstream failed")
+            return
+        }
+        if method == "HEAD" {
+            connection.cancel()
+        } else {
             connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed({ [weak self] _ in
                 self?.connection.cancel()
-                self?.onFinish()
             }))
-        } else {
-            connection.cancel()
-            onFinish()
         }
+    }
+
+    func abort() {
+        stateLock.lock()
+        if finished {
+            stateLock.unlock()
+            return
+        }
+        finished = true
+        let t = dataTask
+        stateLock.unlock()
+        t?.cancel()
+        proxy.unregister(t)
+        proxy.release(connection)
+        connection.cancel()
+        proxy.resume(t)
+    }
+
+    private func fail(status: Int, text: String) {
+        stateLock.lock()
+        if finished {
+            stateLock.unlock()
+            return
+        }
+        finished = true
+        stateLock.unlock()
+        proxy.unregister(dataTask)
+        proxy.release(connection)
+        sendSimple(status: status, text: text)
+    }
+
+    private func sendSimple(status: Int, text: String) {
+        let body = Data(text.utf8)
+        let reason: String
+        switch status {
+        case 403: reason = "Forbidden"
+        case 404: reason = "Not Found"
+        case 416: reason = "Range Not Satisfiable"
+        default: reason = "Bad Gateway"
+        }
+        let head = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: text/plain\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        connection.send(content: Data(head.utf8), completion: .contentProcessed({ [weak self] _ in
+            self?.connection.send(content: body, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed({ [weak self] _ in
+                self?.connection.cancel()
+            }))
+        }))
     }
 }

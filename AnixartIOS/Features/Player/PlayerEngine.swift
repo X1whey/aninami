@@ -43,12 +43,19 @@ final class PlayerEngine: NSObject, ObservableObject {
     private var loadToken = UUID()
     private var proxyPort: UInt16?
     private var lastErrorText = ""
+    private var timeControlObserver: NSKeyValueObservation?
     var onEnded: (() -> Void)?
 
     override init() {
         super.init()
         if let saved = UserDefaults.standard.object(forKey: "player.speed") as? Float, saved > 0 {
             speed = saved
+        }
+        timeControlObserver = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, self.phase == .playing, self.isPlaying else { return }
+                self.isBuffering = self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+            }
         }
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] t in
@@ -122,7 +129,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     }
 
     /// Загружает серию из плеера Animelib (прямые mp4, качество до 4К).
-    func load(animelibEpisodeID: Int, startAt saved: Double) async {
+    func load(animelibEpisodeID: Int, startAt saved: Double, preferredTeam: String? = nil) async {
         let token = UUID()
         loadToken = token
         reset()
@@ -131,8 +138,12 @@ final class PlayerEngine: NSObject, ObservableObject {
         let port = await LocalMediaProxy.shared.start()
         proxyPort = port
         guard loadToken == token else { return }
+        guard port != nil else {
+            phase = .failed("Не удалось запустить локальный прокси для видео.")
+            return
+        }
         do {
-            let stream = try await AnimelibAPI.stream(episodeID: animelibEpisodeID)
+            let stream = try await AnimelibAPI.stream(episodeID: animelibEpisodeID, preferredTeam: preferredTeam)
             guard loadToken == token else { return }
             headers = stream.headers
             qualities = stream.qualities
@@ -194,7 +205,7 @@ final class PlayerEngine: NSObject, ObservableObject {
             }
         }
         bufferTask = bt
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: bt)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: bt)
 
         endObserver.map { NotificationCenter.default.removeObserver($0) }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
@@ -208,7 +219,8 @@ final class PlayerEngine: NSObject, ObservableObject {
 
         player.replaceCurrentItem(with: item)
         if time > 0 {
-            player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            let tolerance = CMTime(seconds: 0.5, preferredTimescale: 600)
+            player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] _ in
                 Task { @MainActor in self?.play() }
             }
         } else {
@@ -261,7 +273,8 @@ final class PlayerEngine: NSObject, ObservableObject {
         let maxValue = duration > 0 ? duration : sec
         let target = max(0, min(sec, maxValue))
         position = target
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        let tolerance = CMTime(seconds: 0.5, preferredTimescale: 600)
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: tolerance, toleranceAfter: tolerance)
     }
 
     func skip(_ delta: Double) {

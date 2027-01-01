@@ -678,7 +678,7 @@ struct PlayerView: View {
                     engine.fail("Animelib не вернул серию.")
                     return
                 }
-                await engine.load(animelibEpisodeID: epID, startAt: saved > 5 ? saved : 0)
+                await engine.load(animelibEpisodeID: epID, startAt: saved > 5 ? saved : 0, preferredTeam: type.name)
                 guard key == loadingKey else { return }
                 showEpisodeToast(episodeTitle)
                 return
