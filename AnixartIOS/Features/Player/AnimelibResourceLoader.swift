@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import UniformTypeIdentifiers
 
 /// Загружает mp4 Animelib для AVPlayer через свои запросы,
 /// чтобы всегда уходили Referer/User-Agent и видео открывалось.
@@ -15,6 +16,8 @@ final class AnimelibResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
     static func proxiedURL(_ url: URL) -> URL? {
         guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
               comps.scheme == "https" || comps.scheme == "http" else { return nil }
+        let host = (comps.host ?? "").lowercased()
+        guard host.hasSuffix("imglib.info") || host.hasSuffix("cdnlibs.org") else { return nil }
         comps.scheme = scheme
         return comps.url
     }
@@ -69,6 +72,7 @@ private final class StreamTask: NSObject, URLSessionDataDelegate {
             return
         }
         var req = URLRequest(url: real)
+        req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         req.setValue("https://animelib.org/", forHTTPHeaderField: "Referer")
         req.setValue("https://animelib.org", forHTTPHeaderField: "Origin")
         req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
@@ -113,7 +117,7 @@ private final class StreamTask: NSObject, URLSessionDataDelegate {
         }
         receivedResponse = true
         if let info = loadingRequest.contentInformationRequest {
-            info.contentType = "video/mp4"
+            info.contentType = UTType.mpeg4Movie.identifier
             info.isByteRangeAccessSupported = true
             var total: Int64 = 0
             if let cr = http.value(forHTTPHeaderField: "Content-Range"),
