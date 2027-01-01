@@ -11,6 +11,12 @@ struct HubBanner: Decodable, Identifiable, Hashable {
     let action: String?
 
     var imageURL: URL? { PosterURL.make(image) }
+
+    /// type 1 — баннер открывает релиз, id лежит в action.
+    var releaseID: Int? {
+        guard let action else { return nil }
+        return Int(action)
+    }
 }
 
 struct DiscoverHub: Decodable {
@@ -35,9 +41,12 @@ struct HubComment: Decodable, Identifiable, Hashable {
     let isSpoiler: Bool?
     let isDeleted: Bool?
     let release: Release?
+    /// Мой голос: 1 — лайк, -1 — дизлайк, 0 — нет.
+    let vote: Int?
+    let canLike: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, profile, message, timestamp, voteCount, replyCount, isSpoiler, isDeleted, release
+        case id, profile, message, timestamp, voteCount, replyCount, isSpoiler, isDeleted, release, vote, canLike
     }
 
     /// `release` в ответе бывает то объектом релиза, то числом (id), поэтому разбираем его
@@ -53,6 +62,8 @@ struct HubComment: Decodable, Identifiable, Hashable {
         isSpoiler = try? container.decode(Bool.self, forKey: .isSpoiler)
         isDeleted = try? container.decode(Bool.self, forKey: .isDeleted)
         release = try? container.decode(Release.self, forKey: .release)
+        vote = try? container.decode(Int.self, forKey: .vote)
+        canLike = try? container.decode(Bool.self, forKey: .canLike)
     }
 
     var date: Date? {
