@@ -137,15 +137,21 @@ struct PlayerView: View {
 
     private var controls: some View {
         ZStack {
-            Rectangle()
-                .fill(Color.black.opacity(engine.showControls ? 0.22 : 0.001))
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2) {
-                    haptic += 1
-                    engine.togglePlay()
-                }
-                .onTapGesture { engine.toggleControls() }
+            GeometryReader { geo in
+                Rectangle()
+                    .fill(Color.black.opacity(engine.showControls ? 0.22 : 0.001))
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2, coordinateSpace: .local) { loc in
+                        haptic += 1
+                        if loc.x < geo.size.width / 2 {
+                            engine.skip(-10)
+                        } else {
+                            engine.skip(10)
+                        }
+                    }
+                    .onTapGesture { engine.toggleControls() }
+            }
             if engine.showControls {
                 VStack(spacing: 0) {
                     topBar
@@ -181,12 +187,11 @@ struct PlayerView: View {
     }
 
     private var bottomPanel: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 10) {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Text(timeText(dragging ? dragValue : engine.position))
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.white)
-                    .frame(width: 46, alignment: .leading)
                 PlayerSlider(
                     value: dragging ? dragValue : engine.position,
                     maxValue: max(engine.duration, 1),
@@ -201,29 +206,17 @@ struct PlayerView: View {
                     }
                 )
                 Text(timeText(engine.duration))
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.7))
-                    .frame(width: 46, alignment: .trailing)
             }
 
-            HStack(spacing: 0) {
-                Spacer(minLength: 0)
-                transport("backward.end.fill", size: 20, enabled: hasPrev) { prev() }
-                Spacer(minLength: 0)
-                transport("gobackward.10", size: 26, enabled: true) { engine.skip(-10) }
-                Spacer(minLength: 0)
+            HStack(spacing: 12) {
+                smallButton("backward.end.fill", size: 18, enabled: hasPrev) { prev() }
                 playButton
-                Spacer(minLength: 0)
-                transport("goforward.10", size: 26, enabled: true) { engine.skip(10) }
-                Spacer(minLength: 0)
-                transport("forward.end.fill", size: 20, enabled: hasNext) { next() }
-                Spacer(minLength: 0)
-            }
-
-            HStack(spacing: 10) {
+                smallButton("forward.end.fill", size: 18, enabled: hasNext) { next() }
+                Spacer(minLength: 6)
                 qualityMenu
                 speedMenu
-                Spacer(minLength: 0)
                 Button {
                     haptic += 1
                     toggleOrientation()
@@ -231,20 +224,17 @@ struct PlayerView: View {
                     Image(systemName: landscape ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 38, height: 34)
-                        .glassCapsule(tint: nil, interactive: true)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(PlayerPressStyle())
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .glassSurface(cornerRadius: 30, interactive: false)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 2)
     }
 
-    private func transport(_ icon: String, size: CGFloat, enabled: Bool, action: @escaping () -> Void) -> some View {
+    private func smallButton(_ icon: String, size: CGFloat, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button {
             haptic += 1
             action()
@@ -252,7 +242,7 @@ struct PlayerView: View {
             Image(systemName: icon)
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(enabled ? Color.white : Color.white.opacity(0.28))
-                .frame(width: 46, height: 46)
+                .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlayerPressStyle())
@@ -265,9 +255,9 @@ struct PlayerView: View {
             engine.togglePlay()
         } label: {
             Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 26, weight: .bold))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(.white)
-                .frame(width: 64, height: 64)
+                .frame(width: 46, height: 46)
                 .background(
                     LinearGradient(
                         colors: [settings.theme.accent, settings.theme.accent2],
@@ -276,7 +266,7 @@ struct PlayerView: View {
                     in: Circle()
                 )
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
-                .shadow(color: settings.theme.accent.opacity(0.45), radius: 12, y: 4)
+                .shadow(color: settings.theme.accent.opacity(0.45), radius: 10, y: 3)
         }
         .buttonStyle(PlayerPressStyle())
     }
@@ -306,16 +296,16 @@ struct PlayerView: View {
     }
 
     private func pill(_ icon: String, _ text: String) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
             Text(text)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .glassCapsule(tint: nil, interactive: true)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
     }
 
     // MARK: - Серии и подписи
