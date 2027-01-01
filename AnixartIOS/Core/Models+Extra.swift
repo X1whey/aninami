@@ -16,9 +16,34 @@ struct HubBanner: Decodable, Identifiable, Hashable {
 struct DiscoverHub: Decodable {
     let code: Int?
     let interesting: [HubBanner]?
+    let recommendations: [Release]?
     let watching: [Release]?
     let discussing: [Release]?
     let collections: [AniCollection]?
+    let comments: [HubComment]?
+}
+
+// MARK: - Комментарии недели (discover/hub: comments)
+
+struct HubComment: Decodable, Identifiable, Hashable {
+    let id: Int
+    let profile: Profile?
+    let message: String?
+    let timestamp: Int?
+    let voteCount: Int?
+    let replyCount: Int?
+    let isSpoiler: Bool?
+    let isDeleted: Bool?
+    let release: Release?
+
+    var date: Date? {
+        guard let timestamp, timestamp > 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(timestamp))
+    }
+
+    var authorName: String {
+        profile?.displayName ?? "Аноним"
+    }
 }
 
 // MARK: - Коллекции
