@@ -196,7 +196,7 @@ struct PlayerView: View {
                         .allowsHitTesting(false)
                     VStack(spacing: 0) {
                         topBar
-                            .padding(.horizontal, 2)
+                            .padding(.horizontal, 12)
                             .padding(.top, ins.top + 6)
                         Spacer(minLength: 0)
                         bottomPanel
