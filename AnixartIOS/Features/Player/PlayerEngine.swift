@@ -111,6 +111,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     func start(_ q: PlayableQuality, at time: Double) {
         selectedQuality = q
         attempted.insert(q.id)
+        activateAudio()
         let asset = AVURLAsset(url: q.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         let item = AVPlayerItem(asset: asset)
         itemStatus?.invalidate()
@@ -184,9 +185,17 @@ final class PlayerEngine: NSObject, ObservableObject {
     }
 
     func play() {
+        activateAudio()
         player.playImmediately(atRate: speed)
         isPlaying = true
         scheduleHide()
+    }
+
+    /// Без категории playback AVPlayer молчит в беззвучном режиме и не играет в фоне.
+    private func activateAudio() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .moviePlayback)
+        try? session.setActive(true)
     }
 
     func pause() {

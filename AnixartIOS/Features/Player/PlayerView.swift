@@ -5,24 +5,21 @@ import UIKit
 
 /// Встроенный плеер Aninami: экстрактор ссылок, движок на AVPlayer и свой интерфейс.
 /// Kodik и AniLibria дают только видео, кнопки, дизайн и качество наши.
+/// Озвучка, источник и серии выбираются на странице релиза до кнопки воспроизведения.
 struct PlayerView: View {
     let route: PlayerRoute
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var settings: SettingsStore
     @StateObject private var engine = PlayerEngine()
-    @State private var types: [ReleaseType] = []
-    @State private var sources: [ReleaseSource] = []
     @State private var type: ReleaseType
     @State private var source: ReleaseSource
     @State private var episodes: [ReleaseEpisode]
     @State private var position: Int
     @State private var loadingKey = ""
-    @State private var switchingText: String?
-    @State private var showEpisodes = false
     @State private var dragging = false
     @State private var dragValue: Double = 0
-    @State private var landscape = true
+    @State private var landscape = false
     @State private var watchedSent = Set<String>()
 
     private let api = AnixartAPI()
@@ -40,7 +37,7 @@ struct PlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             content
-            if engine.phase == .loading || switchingText != nil {
+            if engine.phase == .loading {
                 loadingOverlay
             }
             if engine.phase == .playing {
@@ -53,16 +50,20 @@ struct PlayerView: View {
         .task { await trackProgress() }
         .onAppear {
             engine.onEnded = { Task { await handleEnded() } }
-            OrientationLock.set(.landscapeRight)
+            OrientationLock.set(.portrait)
             engine.scheduleHide()
         }
         .onDisappear {
             saveProgress()
             sendWatchedIfNeeded()
             engine.reset()
+            releaseAudio()
             OrientationLock.set(.portrait)
         }
-        .sheet(isPresented: $showEpisodes) { episodeList }
+    }
+
+    private func releaseAudio() {
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     // MARK: - Контент
@@ -114,7 +115,7 @@ struct PlayerView: View {
     private var loadingOverlay: some View {
         VStack(spacing: 12) {
             ProgressView().tint(.white)
-            Text(switchingText ?? "Загрузка видео…")
+            Text("Загрузка видео…")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.white.opacity(0.85))
         }
@@ -154,48 +155,9 @@ struct PlayerView: View {
                     .lineLimit(1)
             }
             Spacer()
-            sourceMenu
-            circleButton("list.bullet") { showEpisodes = true }
         }
         .padding(.horizontal, 14)
         .padding(.top, 8)
-    }
-
-    private var sourceMenu: some View {
-        Menu {
-            if !types.isEmpty {
-                Section("Озвучка") {
-                    ForEach(types) { t in
-                        Button { Task { await switchType(t) } } label: {
-                            Text(t.id == type.id ? "\(t.name) ✓" : t.name)
-                        }
-                    }
-                }
-            }
-            if !sources.isEmpty {
-                Section("Источник") {
-                    ForEach(sources) { s in
-                        Button { Task { await switchSource(s) } } label: {
-                            Text(s.id == source.id ? "\(s.name) ✓" : s.name)
-                        }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "captions.bubble")
-                    .font(.system(size: 12, weight: .semibold))
-                Text(type.name)
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(Color.white.opacity(0.16), in: Capsule())
-        }
     }
 
     @ViewBuilder
@@ -335,43 +297,6 @@ struct PlayerView: View {
         }
     }
 
-    private var episodeList: some View {
-        NavigationStack {
-            List(episodes) { episode in
-                Button {
-                    showEpisodes = false
-                    go(to: episode.position)
-                } label: {
-                    HStack {
-                        Text(episode.title)
-                            .foregroundStyle(Color.white)
-                        Spacer()
-                        if episode.position == position {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(settings.theme.accent)
-                        } else if episode.isWatched == true {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.5))
-                        }
-                    }
-                }
-                .listRowBackground(Color.white.opacity(0.08))
-            }
-            .scrollContentBackground(.hidden)
-            .background(Color.black)
-            .navigationTitle("Серии")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Закрыть") { showEpisodes = false }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
-
     // MARK: - Серии и подписи
 
     private var episodeTitle: String {
@@ -401,16 +326,6 @@ struct PlayerView: View {
     // MARK: - Загрузка
 
     private func initialLoad() async {
-        Task {
-            if let loaded = try? await api.types(releaseID: route.release.id) {
-                types = loaded
-            }
-        }
-        Task {
-            if let loaded = try? await api.sources(releaseID: route.release.id, typeID: type.id) {
-                sources = loaded
-            }
-        }
         await loadCurrent(force: true)
     }
 
@@ -438,61 +353,6 @@ struct PlayerView: View {
             await engine.load(pageURL: url, position: position, startAt: saved > 5 ? saved : 0)
         } catch {
             guard key == loadingKey else { return }
-            engine.fail(error.localizedDescription)
-        }
-    }
-
-    private func switchType(_ t: ReleaseType) async {
-        guard t.id != type.id else { return }
-        switchingText = "Загрузка озвучки…"
-        do {
-            let loadedSources = try await api.sources(releaseID: route.release.id, typeID: t.id)
-            guard let firstSource = loadedSources.first else {
-                switchingText = nil
-                return
-            }
-            let loadedEpisodes = try await api.episodes(
-                releaseID: route.release.id, typeID: t.id, sourceID: firstSource.id
-            )
-            let sorted = loadedEpisodes.sorted { $0.position < $1.position }
-            switchingText = nil
-            guard !sorted.isEmpty else { return }
-            saveProgress()
-            sendWatchedIfNeeded()
-            sources = loadedSources
-            type = t
-            source = firstSource
-            episodes = sorted
-            if !sorted.contains(where: { $0.position == position }) {
-                position = sorted[0].position
-            }
-            loadingKey = ""
-            await loadCurrent(force: true)
-        } catch {
-            switchingText = nil
-            engine.fail(error.localizedDescription)
-        }
-    }
-
-    private func switchSource(_ s: ReleaseSource) async {
-        guard s.id != source.id else { return }
-        switchingText = "Загрузка источника…"
-        do {
-            let loaded = try await api.episodes(releaseID: route.release.id, typeID: type.id, sourceID: s.id)
-            let sorted = loaded.sorted { $0.position < $1.position }
-            switchingText = nil
-            guard !sorted.isEmpty else { return }
-            saveProgress()
-            sendWatchedIfNeeded()
-            source = s
-            episodes = sorted
-            if !sorted.contains(where: { $0.position == position }) {
-                position = sorted[0].position
-            }
-            loadingKey = ""
-            await loadCurrent(force: true)
-        } catch {
-            switchingText = nil
             engine.fail(error.localizedDescription)
         }
     }
@@ -569,6 +429,7 @@ struct PlayerView: View {
         saveProgress()
         sendWatchedIfNeeded()
         engine.reset()
+        releaseAudio()
         OrientationLock.set(.portrait)
         dismiss()
     }
