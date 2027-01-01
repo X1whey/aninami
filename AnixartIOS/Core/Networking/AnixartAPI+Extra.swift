@@ -211,6 +211,6 @@ private struct ExtraCode: Decodable {
     let code: Int?
 
     func check() throws {
-        if let code, code != 0 { throw APEError.apiCode(code) }
+        if let code, code != 0 { throw APIError.apiCode(code) }
     }
 }
