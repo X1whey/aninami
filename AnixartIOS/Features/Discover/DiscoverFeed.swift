@@ -492,6 +492,7 @@ struct CommentCard: View {
     @State private var voteCount = 0
     @State private var voting = false
     @State private var hint: String?
+    @State private var spoilerShown = false
 
     private let api = AnixartAPI()
 
@@ -519,13 +520,36 @@ struct CommentCard: View {
                 likeButton
             }
 
-            Text(comment.isDeleted == true ? "Комментарий удалён" : (comment.message ?? ""))
-                .font(.system(size: 15))
-                .foregroundStyle(.white.opacity(comment.isDeleted == true ? 0.45 : 0.9))
-                .lineLimit(6)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if comment.isDeleted == true {
+                Text("Комментарий удалён")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if comment.isSpoiler == true && !spoilerShown {
+                Button {
+                    withAnimation(.smooth(duration: 0.2)) { spoilerShown = true }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "eye.slash")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("Спойлер. Показать")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                    .foregroundStyle(settings.theme.accent)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(settings.theme.accent.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text(comment.message ?? "")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(6)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             if let hint {
                 Text(hint)
@@ -599,7 +623,7 @@ struct CommentCard: View {
             .animation(.smooth(duration: 0.2), value: liked)
         }
         .buttonStyle(.plain)
-        .disabled(voting || comment.canLike == false)
+        .disabled(voting || comment.isDeleted == true || comment.canLike == false)
         .accessibilityLabel(liked ? "Убрать лайк" : "Лайк")
     }
 
