@@ -41,6 +41,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     private var attempted = Set<String>()
     private var headers: [String: String] = [:]
     private var loadToken = UUID()
+    private var proxyPort: UInt16?
     private var lastErrorText = ""
     var onEnded: (() -> Void)?
 
@@ -127,6 +128,9 @@ final class PlayerEngine: NSObject, ObservableObject {
         reset()
         pageURL = nil
         phase = .loading
+        let port = await LocalMediaProxy.shared.start()
+        proxyPort = port
+        guard loadToken == token else { return }
         do {
             let stream = try await AnimelibAPI.stream(episodeID: animelibEpisodeID)
             guard loadToken == token else { return }
@@ -153,10 +157,8 @@ final class PlayerEngine: NSObject, ObservableObject {
         selectedQuality = q
         attempted.insert(q.id)
         let asset: AVURLAsset
-        if let proxied = AnimelibResourceLoader.proxiedURL(q.url) {
-            let a = AVURLAsset(url: proxied)
-            a.resourceLoader.setDelegate(AnimelibResourceLoader.shared, queue: .main)
-            asset = a
+        if let port = proxyPort, let proxied = LocalMediaProxy.url(for: q.url, port: port) {
+            asset = AVURLAsset(url: proxied)
         } else {
             asset = AVURLAsset(url: q.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         }
