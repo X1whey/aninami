@@ -175,17 +175,12 @@ struct PlayerView: View {
             }
             .padding(.horizontal, 32)
         default:
-            if engine.backend == .enhanced {
-                EnhancedSurface(view: engine.enhancedView, mode: fillMode, sharpness: engine.enhance.sharpness)
-                    .ignoresSafeArea()
-            } else {
-                PlayerSurface(
-                    player: engine.player,
-                    mode: fillMode,
-                    onLayer: { layer in pip.attach(layer: layer) }
-                )
-                .ignoresSafeArea()
-            }
+            PlayerSurface(
+                player: engine.player,
+                mode: fillMode,
+                onLayer: { layer in pip.attach(layer: layer) }
+            )
+            .ignoresSafeArea()
         }
     }
 
@@ -227,9 +222,6 @@ struct PlayerView: View {
             let fullW = geo.size.width + ins.leading + ins.trailing
             let fullH = geo.size.height + ins.top + ins.bottom
             ZStack {
-                // Зоны тапа: центр — пауза сразу, бока — тап открывает меню,
-                // быстрый второй тап и серия тапов сразу перематывают ±10 с.
-                // Свайп по любой зоне — перемотка как ползунком.
                 HStack(spacing: 0) {
                     Color.clear
                         .frame(width: fullW * 0.33, height: fullH)
@@ -398,8 +390,6 @@ struct PlayerView: View {
 
     // MARK: - Тапы
 
-    /// Тап по боку: одиночный открывает меню (с короткой паузой на двойной),
-    /// быстрый второй тап и вся серия после него перематывают сразу, без ожидания.
     private func sideTap(_ side: Int) {
         let now = Date()
         if sideBoostUntil > now && sideBoostZone == side {
@@ -475,7 +465,7 @@ struct PlayerView: View {
             qualityButton
             settingsButton
             fillButton
-            if pip.isSupported && engine.backend == .av {
+            if pip.isSupported {
                 pipButton
             }
         }
@@ -518,20 +508,12 @@ struct PlayerView: View {
         }
     }
 
-    /// Настройки плеера: скорость и улучшение картинки.
     private var settingsButton: some View {
         Menu {
             Section("Скорость воспроизведения") {
                 ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { s in
                     Button { engine.setSpeed(s) } label: {
                         Text(speedLabel(s) + (engine.speed == s ? " ✓" : ""))
-                    }
-                }
-            }
-            Section("Улучшение картинки") {
-                ForEach(PlayerEnhance.allCases, id: \.rawValue) { e in
-                    Button { engine.setEnhance(e) } label: {
-                        Text((e == .off ? "Выкл" : e.title) + (engine.enhance == e ? " ✓" : ""))
                     }
                 }
             }
@@ -691,6 +673,16 @@ struct PlayerView: View {
             releaseID: route.release.id, typeID: type.id, sourceID: source.id, position: position
         ) ?? 0
         do {
+            if source.id == AnimelibAPI.sourceID {
+                guard let epID = animelibEpisodeID else {
+                    engine.fail("Animelib не вернул серию.")
+                    return
+                }
+                await engine.load(animelibEpisodeID: epID, startAt: saved > 5 ? saved : 0)
+                guard key == loadingKey else { return }
+                showEpisodeToast(episodeTitle)
+                return
+            }
             let target = try await api.target(
                 releaseID: route.release.id, sourceID: source.id, position: position
             )
@@ -705,6 +697,11 @@ struct PlayerView: View {
             guard key == loadingKey else { return }
             engine.fail(error.localizedDescription)
         }
+    }
+
+    private var animelibEpisodeID: Int? {
+        guard let raw = episodes.first(where: { $0.position == position })?.url else { return nil }
+        return Int(raw.components(separatedBy: "/").last ?? "")
     }
 
     private func showEpisodeToast(_ text: String) {
@@ -798,6 +795,7 @@ struct PlayerView: View {
         guard engine.phase == .playing, engine.duration > 0 else { return }
         let ratio = engine.position / engine.duration
         guard force || ratio >= 0.9 else { return }
+        if source.id == AnimelibAPI.sourceID { return }
         let key = "\(type.id)-\(source.id)-\(position)"
         guard !watchedSent.contains(key) else { return }
         watchedSent.insert(key)
