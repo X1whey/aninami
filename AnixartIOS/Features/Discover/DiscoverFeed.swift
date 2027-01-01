@@ -38,7 +38,7 @@ struct DiscoverHubFeed: View {
             if let comments = hub.comments, !comments.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     DiscoverSectionHeader(title: "Комментарии недели")
-                    CommentWeekRow(comments: comments)
+                    CommentWeekList(comments: comments)
                 }
             }
             if hub.interesting?.isEmpty != false, hub.watching?.isEmpty != false,
@@ -208,25 +208,41 @@ struct BannerCarousel: View {
 
 // MARK: - Комментарии недели
 
-struct CommentWeekRow: View {
+/// Комментарии недели: удобные карточки во всю ширину, сначала 4, остальные по кнопке.
+struct CommentWeekList: View {
     let comments: [HubComment]
+    @State private var showAll = false
+
+    private var visible: [HubComment] {
+        showAll ? comments : Array(comments.prefix(3))
+    }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 12) {
-                ForEach(comments) { comment in
-                    if let release = comment.release {
-                        NavigationLink(value: release) {
-                            CommentCard(comment: comment, release: release)
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        CommentCard(comment: comment, release: nil)
+        VStack(spacing: 10) {
+            ForEach(visible) { comment in
+                if let release = comment.release {
+                    NavigationLink(value: release) {
+                        CommentCard(comment: comment, release: release)
                     }
+                    .buttonStyle(.plain)
+                } else {
+                    CommentCard(comment: comment, release: nil)
                 }
             }
-            .padding(.horizontal, 16)
+            if comments.count > 3 {
+                Button {
+                    withAnimation(.smooth(duration: 0.3)) { showAll.toggle() }
+                } label: {
+                    Text(showAll ? "Свернуть" : "Показать все (\(comments.count))")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color(hex: 0xF04E5C))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                }
+                .buttonStyle(.plain)
+            }
         }
+        .padding(.horizontal, 16)
     }
 }
 
@@ -237,79 +253,68 @@ struct CommentCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                avatar
-                VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .center, spacing: 10) {
+                Avatar(url: comment.profile?.avatarProxiedURL, size: 36)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(comment.authorName)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     if let date = comment.date {
                         Text(date.formatted(.relative(presentation: .named)))
-                            .font(.system(size: 11))
+                            .font(.system(size: 12))
                             .foregroundStyle(.white.opacity(0.5))
                             .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
+                if let votes = comment.voteCount, votes > 0 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "hand.thumbsup")
+                            .font(.system(size: 11))
+                        Text("\(votes)")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(.white.opacity(0.5))
+                }
             }
 
-            Text(comment.message ?? "")
-                .font(.system(size: 14))
-                .foregroundStyle(.white.opacity(0.88))
-                .lineLimit(4)
+            Text(comment.isDeleted == true ? "Комментарий удалён" : (comment.message ?? ""))
+                .font(.system(size: 15))
+                .foregroundStyle(.white.opacity(comment.isDeleted == true ? 0.45 : 0.9))
+                .lineLimit(6)
                 .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             if let release {
-                HStack(spacing: 8) {
-                    PosterImage(url: release.posterURL, cornerRadius: 6)
-                        .frame(width: 26, height: 38)
+                HStack(spacing: 10) {
+                    PosterImage(url: release.posterURL, cornerRadius: 8)
+                        .frame(width: 34, height: 50)
                     Text(release.title)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.8))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.35))
                 }
+                .padding(8)
+                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
         .padding(14)
-        .frame(width: 280, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             Color.white.opacity(0.07),
             in: RoundedRectangle(cornerRadius: CGFloat(settings.cardCorner), style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: CGFloat(settings.cardCorner), style: .continuous)
-                .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
         )
-    }
-
-    private var avatar: some View {
-        Group {
-            if let url = comment.profile?.avatarProxiedURL {
-                AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.2))) { phase in
-                    if case .success(let image) = phase {
-                        image.resizable().scaledToFill()
-                    } else {
-                        avatarPlaceholder
-                    }
-                }
-            } else {
-                avatarPlaceholder
-            }
-        }
-        .frame(width: 34, height: 34)
-        .clipShape(Circle())
-    }
-
-    private var avatarPlaceholder: some View {
-        Image(systemName: "person.fill")
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.white.opacity(0.14))
     }
 }
 
@@ -321,10 +326,10 @@ struct CollectionsRow: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 ForEach(collections) { collection in
                     NavigationLink(value: collection) {
-                        CollectionCard(collection: collection, width: 150)
+                        CollectionCard(collection: collection, width: 160)
                     }
                     .buttonStyle(.plain)
                 }
@@ -334,38 +339,54 @@ struct CollectionsRow: View {
     }
 }
 
+/// Карточка коллекции: обложка 16:10, число релизов на обложке, название и автор.
+/// Если ширина не задана, тянется по родителю (сетка коллекций).
 struct CollectionCard: View {
     let collection: AniCollection
     var width: CGFloat? = nil
     @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack(alignment: .topTrailing) {
-                PosterImage(url: collection.coverURL, cornerRadius: CGFloat(settings.cardCorner))
+        VStack(alignment: .leading, spacing: 7) {
+            ZStack(alignment: .bottomLeading) {
+                Color.clear
                     .aspectRatio(1.6, contentMode: .fit)
+                    .overlay(
+                        PosterImage(url: collection.coverURL, cornerRadius: 16)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
                 if collection.releasesCount > 0 {
-                    Text("\(collection.releasesCount)")
+                    Text("\(collection.releasesCount) \(Self.releasesWord(collection.releasesCount))")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .glassCapsule(tint: nil, interactive: false)
-                        .padding(6)
+                        .background(Color.black.opacity(0.55), in: Capsule())
+                        .padding(8)
                 }
             }
             Text(collection.displayTitle)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if let author = collection.creator?.displayName {
                 Text(author)
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
             }
         }
         .frame(width: width, alignment: .leading)
+        .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
+    }
+
+    static func releasesWord(_ count: Int) -> String {
+        let mod10 = count % 10, mod100 = count % 100
+        if mod10 == 1 && mod100 != 11 { return "релиз" }
+        if (2...4).contains(mod10) && !(12...14).contains(mod100) { return "релиза" }
+        return "релизов"
     }
 }
