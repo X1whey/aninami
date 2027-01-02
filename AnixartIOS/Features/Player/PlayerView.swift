@@ -845,58 +845,36 @@ private struct PlayerTimeBar: View {
                 let w = geo.size.width
                 let maxV = max(progress.duration, 1)
                 let shown = dragging ? dragValue : progress.position
-                ZStack(alignment: .topLeading) {
-                    PlayerSlider(
-                        value: shown,
-                        maxValue: maxV,
-                        accent: softWhite,
-                        onDragging: { v in
-                            dragging = true
-                            dragValue = v
-                            guard abs(v - lastPreview) >= 0.8 else { return }
-                            lastPreview = v
-                            previewAt = v
-                            previewGate.token += 1
-                            let token = previewGate.token
-                            onPreview(v) { image in
-                                guard token == previewGate.token, let image else { return }
-                                previewImage = image
-                            }
-                        },
-                        onEnd: { v in
-                            dragging = false
-                            previewImage = nil
-                            lastPreview = -10
-                            previewGate.token += 1
-                            onSeek(v)
+                PlayerSlider(
+                    value: shown,
+                    maxValue: maxV,
+                    accent: softWhite,
+                    onDragging: { v in
+                        dragging = true
+                        dragValue = v
+                        previewAt = v
+                        guard abs(v - lastPreview) >= 0.4 else { return }
+                        lastPreview = v
+                        previewGate.token += 1
+                        let token = previewGate.token
+                        onPreview(v) { image in
+                            guard token == previewGate.token, let image else { return }
+                            previewImage = image
                         }
-                    )
-                    if dragging, let image = previewImage {
-                        let bw: CGFloat = 156
-                        let bh: CGFloat = 88
-                        let x = min(max(0, CGFloat(shown / maxV) * w - bw / 2), max(0, w - bw))
-                        VStack(spacing: 3) {
-                            Image(uiImage: image)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: bw, height: bh)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            Text(timeText(previewAt))
-                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .glassCapsule(tint: Color.black.opacity(0.45), interactive: false)
-                        }
-                        .padding(3)
-                        .frame(width: bw)
-                        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .offset(x: x, y: -(bh + 46))
-                        .allowsHitTesting(false)
-                        .zIndex(2)
+                    },
+                    onEnd: { v in
+                        dragging = false
+                        previewImage = nil
+                        lastPreview = -10
+                        previewGate.token += 1
+                        onSeek(v)
+                    }
+                )
+                .overlay(alignment: .topLeading) {
+                    if dragging {
+                        previewBubble(width: w, shown: shown, maxValue: maxV)
                     }
                 }
-                .frame(width: w, height: 28)
             }
             .frame(height: 28)
             Text(timeText(progress.duration))
@@ -904,6 +882,41 @@ private struct PlayerTimeBar: View {
                 .foregroundStyle(softWhite.opacity(0.75))
                 .fixedSize()
         }
+    }
+
+    /// Плашка превью: не участвует в раскладке полосы, поэтому ползунок стоит на месте.
+    @ViewBuilder
+    private func previewBubble(width w: CGFloat, shown: Double, maxValue maxV: Double) -> some View {
+        let bw: CGFloat = 156
+        let bh: CGFloat = 88
+        let x = min(max(0, CGFloat(shown / maxV) * w - bw / 2), max(0, w - bw))
+        VStack(spacing: 3) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.white.opacity(0.12))
+                if let image = previewImage {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: bw, height: bh)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else {
+                    ProgressView().tint(.white.opacity(0.8))
+                }
+            }
+            .frame(width: bw, height: bh)
+            Text(timeText(previewAt))
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .glassCapsule(tint: Color.black.opacity(0.45), interactive: false)
+        }
+        .padding(3)
+        .frame(width: bw)
+        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .offset(x: x, y: -(bh + 46))
+        .allowsHitTesting(false)
     }
 }
 

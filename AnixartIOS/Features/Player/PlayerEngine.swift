@@ -366,7 +366,7 @@ final class PlayerEngine: NSObject, ObservableObject {
             let g = AVAssetImageGenerator(asset: asset)
             g.appliesPreferredTrackTransform = true
             // Мягкий допуск: кадр берётся даже там, где рядом нет ключевого кадра.
-            let tol = CMTime(seconds: 1.0, preferredTimescale: 600)
+            let tol = CMTime(seconds: 2.0, preferredTimescale: 600)
             g.requestedTimeToleranceBefore = tol
             g.requestedTimeToleranceAfter = tol
             g.maximumSize = CGSize(width: 320, height: 180)
