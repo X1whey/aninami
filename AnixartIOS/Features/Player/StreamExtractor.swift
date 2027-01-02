@@ -36,6 +36,8 @@ enum StreamError: LocalizedError {
 /// Kodik: страница kodikplayer.com -> urlParams и id видео -> скрипт плеера -> /ftor -> ссылки на качества.
 /// AniLibria: страница iframe.php -> Playerjs -> готовые m3u8 (480p/720p).
 enum StreamExtractor {
+    /// Kodik пока полностью выключен: код остаётся, но источник не используется.
+    static let kodikEnabled = false
     static let safariUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
     private static let session: URLSession = {
@@ -58,6 +60,7 @@ enum StreamExtractor {
             )
         }
         if s.contains("kodik") {
+            guard kodikEnabled else { throw StreamError.empty }
             return try await extractKodik(pageURL)
         }
         if let stream = try? await extractLibria(pageURL, position: position), !stream.qualities.isEmpty {

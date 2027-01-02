@@ -121,10 +121,19 @@ enum AnimelibAPI {
         return parts.joined(separator: " ")
     }
 
+    private static var episodeCache: [String: [ReleaseEpisode]] = [:]
+    private static var streamCache: [String: (stream: PreparedStream, at: Date)] = [:]
+
+    private static func cacheKey(_ title: String, _ original: String?) -> String {
+        normalized(title) + "|" + normalized(original ?? "")
+    }
+
     /// Серии тайтла в виде обычных эпизодов Aninami: position = номер серии.
     /// Ищет по русскому и оригинальному названию, перебирает кандидатов по похожести
-    /// и берёт первого, у кого реально есть серии.
+    /// и берёт первого, у кого реально есть серии. Результат кэшируется на время сессии.
     static func episodes(title: String, originalTitle: String? = nil) async throws -> [ReleaseEpisode] {
+        let key = cacheKey(title, originalTitle)
+        if let cached = episodeCache[key], !cached.isEmpty { return cached }
         var queries: [String] = []
         for q in [title, originalTitle ?? ""] {
             let t = q.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -164,6 +173,7 @@ enum AnimelibAPI {
         }
         for c in candidates.sorted(by: { $0.score > $1.score }) {
             if let eps = try? await episodeList(animeID: c.id), !eps.isEmpty {
+                episodeCache[key] = eps
                 return eps
             }
         }
@@ -198,6 +208,10 @@ enum AnimelibAPI {
     /// Прямые ссылки на серию из плеера Animelib (качества 360..2160).
     static func stream(episodeID: Int, preferredTeam: String? = nil) async throws -> PreparedStream {
         guard AnimelibTokenStore.token != nil else { throw AnimelibError.notLoggedIn }
+        let cacheID = "\(episodeID)|\(preferredTeam ?? "")"
+        if let hit = streamCache[cacheID], Date().timeIntervalSince(hit.at) < 600 {
+            return hit.stream
+        }
         guard let url = URL(string: base + "/episodes/\(episodeID)?") else { throw AnimelibError.empty }
         let obj = try await get(url)
         let data = (obj as? [String: Any])?["data"] as? [String: Any]
@@ -242,7 +256,7 @@ enum AnimelibAPI {
         }
         guard !out.isEmpty else { throw AnimelibError.empty }
         out.sort { $0.height > $1.height }
-        return PreparedStream(
+        let result = PreparedStream(
             pageURL: url,
             qualities: out,
             headers: [
@@ -251,5 +265,7 @@ enum AnimelibAPI {
                 "Origin": "https://animelib.org"
             ]
         )
+        streamCache[cacheID] = (result, Date())
+        return result
     }
 }

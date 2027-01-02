@@ -162,7 +162,7 @@ final class OfflineStore: NSObject, ObservableObject {
     // MARK: - Скачивание
 
     @MainActor
-    func download(release: Release, type: ReleaseType, source: ReleaseSource, episode: ReleaseEpisode) {
+    func download(release: Release, type: ReleaseType, source: ReleaseSource, episode: ReleaseEpisode, height: Int? = nil) {
         let k = Self.key(releaseID: release.id, typeID: type.id, sourceID: source.id, position: episode.position)
         guard items[k] == nil, progress[k] == nil else { return }
         failed.remove(k)
@@ -173,19 +173,21 @@ final class OfflineStore: NSObject, ObservableObject {
         Task { @MainActor in
             do {
                 let stream: PreparedStream
-                if source.id == AnimelibAPI.sourceID {
-                    guard let raw = episode.url, let epID = Int(raw.components(separatedBy: "/").last ?? "") else {
-                        throw StreamError.empty
-                    }
-                    stream = try await AnimelibAPI.stream(episodeID: epID, preferredTeam: type.name)
-                } else {
+                // Kodik выключен: скачиваем только с Animelib.
+                if StreamExtractor.kodikEnabled, source.id != AnimelibAPI.sourceID {
                     let target = try await api.target(releaseID: release.id, sourceID: source.id, position: episode.position)
                     guard let raw = target.playableURLString, let url = URL(string: raw) else {
                         throw StreamError.empty
                     }
                     stream = try await StreamExtractor.prepare(pageURL: url, position: episode.position)
+                } else {
+                    guard source.id == AnimelibAPI.sourceID, let raw = episode.url,
+                          let epID = Int(raw.components(separatedBy: "/").last ?? "") else {
+                        throw StreamError.empty
+                    }
+                    stream = try await AnimelibAPI.stream(episodeID: epID, preferredTeam: type.name)
                 }
-                guard let pick = Self.pick(stream.qualities) else { throw StreamError.empty }
+                guard let pick = Self.pick(stream.qualities, preferredHeight: height) else { throw StreamError.empty }
                 // Скачать можно только прямой файл. HLS-плейлист (m3u8) не видео.
                 let link = pick.url.absoluteString.lowercased()
                 if link.contains(".m3u8") { throw StreamError.empty }
@@ -295,10 +297,11 @@ final class OfflineStore: NSObject, ObservableObject {
         )
     }
 
-    private static func pick(_ qualities: [PlayableQuality]) -> PlayableQuality? {
+    private static func pick(_ qualities: [PlayableQuality], preferredHeight: Int? = nil) -> PlayableQuality? {
         let direct = qualities.filter { !$0.url.absoluteString.lowercased().contains(".m3u8") }
         let pool = direct.isEmpty ? qualities : direct
         guard !pool.isEmpty else { return nil }
+        if let want = preferredHeight, let exact = pool.first(where: { $0.height == want }) { return exact }
         if let hd = pool.first(where: { $0.height == 1080 }) { return hd }
         if let under = pool.filter({ $0.height > 0 && $0.height <= 1080 }).max(by: { $0.height < $1.height }) { return under }
         if let best = pool.max(by: { $0.height < $1.height }) { return best }
