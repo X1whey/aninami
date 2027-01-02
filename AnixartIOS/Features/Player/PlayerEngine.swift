@@ -18,6 +18,8 @@ final class PlayerEngine: NSObject, ObservableObject {
     @Published var selectedQuality: PlayableQuality?
     @Published var isPlaying = false
     @Published var isBuffering = true
+    /// Идёт перемотка: на экране чёрный слой с крутилкой, чтобы не висел старый кадр.
+    @Published var isSeeking = false
     /// Позиция и длительность лежат отдельно: таймер каждые 0.25 с не перерисовывает весь экран.
     let progress = PlaybackProgress()
     var position: Double {
@@ -89,6 +91,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         player.replaceCurrentItem(with: nil)
         isPlaying = false
         isBuffering = true
+        isSeeking = false
         seekTarget = nil
         seekToken += 1
         position = 0
@@ -197,6 +200,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         let item = AVPlayerItem(asset: asset)
         itemStatus?.invalidate()
         isBuffering = true
+        isSeeking = false
         duration = 0
         seekTarget = nil
         position = time
@@ -308,19 +312,24 @@ final class PlayerEngine: NSObject, ObservableObject {
         seekToken += 1
         let token = seekToken
         let resume = isPlaying
-        // Пока идёт перемотка, картинка и звук старого места не идут.
+        // Пока идёт перемотка, картинка и звук старого места не идут, а экран закрыт чёрным.
+        isSeeking = true
         if resume { player.pause() }
         player.currentItem?.cancelPendingSeeks()
+        // Скачанный файл перематываем точно, сетевому хватает ближайшего ключевого кадра.
+        let local = (player.currentItem?.asset as? AVURLAsset)?.url.isFileURL == true
+        let tol = local ? 0.0 : 0.4
         let time = CMTime(seconds: target, preferredTimescale: 600)
-        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+        let tolerance = CMTime(seconds: tol, preferredTimescale: 600)
+        player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.seekToken == token else { return }
                 self.finishSeek(resume: resume)
             }
         }
-        // Если система не прислала окончание перемотки, через секунду возвращаем обычный ход времени.
+        // Если система не прислала окончание перемотки, через две секунды возвращаем обычный ход времени.
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard let self, self.seekToken == token, self.seekTarget != nil else { return }
             self.finishSeek(resume: resume)
         }
@@ -328,6 +337,7 @@ final class PlayerEngine: NSObject, ObservableObject {
 
     private func finishSeek(resume: Bool) {
         seekTarget = nil
+        isSeeking = false
         if let d = player.currentItem?.duration {
             let ds = CMTimeGetSeconds(d)
             if ds.isFinite && ds > 0 { duration = ds }
