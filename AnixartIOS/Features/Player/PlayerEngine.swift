@@ -49,6 +49,9 @@ final class PlayerEngine: NSObject, ObservableObject {
     private var timeControlObserver: NSKeyValueObservation?
     private var seekTarget: Double?
     private var seekToken = 0
+    /// Генератор кадров для превью над ползунком: один на текущее видео.
+    private var previewGenerator: AVAssetImageGenerator?
+    private weak var previewGeneratorAsset: AVAsset?
     var onEnded: (() -> Void)?
 
     override init() {
@@ -101,6 +104,9 @@ final class PlayerEngine: NSObject, ObservableObject {
         selectedQuality = nil
         attempted = []
         lastErrorText = ""
+        previewGenerator?.cancelAllCGImageGeneration()
+        previewGenerator = nil
+        previewGeneratorAsset = nil
     }
 
     func fail(_ text: String) {
@@ -349,16 +355,28 @@ final class PlayerEngine: NSObject, ObservableObject {
     }
 
     /// Кадр видео на заданном времени для превью над ползунком.
+    /// Асинхронный генератор Apple: работает и для скачанного файла, и для сетевого потока.
     func preview(at seconds: Double, completion: @escaping (UIImage?) -> Void) {
         guard let asset = player.currentItem?.asset else { completion(nil); return }
         let time = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
-        DispatchQueue.global(qos: .userInitiated).async {
-            let gen = AVAssetImageGenerator(asset: asset)
-            gen.appliesPreferredTrackTransform = true
-            gen.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
-            gen.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
-            gen.maximumSize = CGSize(width: 320, height: 180)
-            let cg = try? gen.copyCGImage(at: time, actualTime: nil)
+        let gen: AVAssetImageGenerator
+        if let g = previewGenerator, previewGeneratorAsset === asset {
+            gen = g
+        } else {
+            let g = AVAssetImageGenerator(asset: asset)
+            g.appliesPreferredTrackTransform = true
+            // Мягкий допуск: кадр берётся даже там, где рядом нет ключевого кадра.
+            let tol = CMTime(seconds: 1.0, preferredTimescale: 600)
+            g.requestedTimeToleranceBefore = tol
+            g.requestedTimeToleranceAfter = tol
+            g.maximumSize = CGSize(width: 320, height: 180)
+            previewGenerator?.cancelAllCGImageGeneration()
+            previewGenerator = g
+            previewGeneratorAsset = asset
+            gen = g
+        }
+        gen.cancelAllCGImageGeneration()
+        gen.generateCGImageAsynchronously(for: time) { cg, _, _ in
             let image = cg.map { UIImage(cgImage: $0) }
             DispatchQueue.main.async { completion(image) }
         }

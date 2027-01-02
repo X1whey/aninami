@@ -818,6 +818,11 @@ struct PlayerView: View {
     }
 }
 
+/// Общий счётчик запросов кадра: старый ответ не перебьёт новый.
+private final class PreviewGate {
+    var token = 0
+}
+
 /// Полоса времени: ползунок, две подписи и превью кадра при перетаскивании.
 private struct PlayerTimeBar: View {
     @ObservedObject var progress: PlaybackProgress
@@ -829,7 +834,7 @@ private struct PlayerTimeBar: View {
     @State private var previewImage: UIImage?
     @State private var previewAt: Double = 0
     @State private var lastPreview: Double = -10
-    @State private var previewToken = 0
+    @State private var previewGate = PreviewGate()
 
     var body: some View {
         HStack(spacing: 8) {
@@ -852,10 +857,10 @@ private struct PlayerTimeBar: View {
                             guard abs(v - lastPreview) >= 0.8 else { return }
                             lastPreview = v
                             previewAt = v
-                            previewToken += 1
-                            let token = previewToken
+                            previewGate.token += 1
+                            let token = previewGate.token
                             onPreview(v) { image in
-                                guard token == previewToken, let image else { return }
+                                guard token == previewGate.token, let image else { return }
                                 previewImage = image
                             }
                         },
@@ -863,7 +868,7 @@ private struct PlayerTimeBar: View {
                             dragging = false
                             previewImage = nil
                             lastPreview = -10
-                            previewToken += 1
+                            previewGate.token += 1
                             onSeek(v)
                         }
                     )
@@ -886,6 +891,7 @@ private struct PlayerTimeBar: View {
                         .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .offset(x: x, y: -(bh + 14))
                         .allowsHitTesting(false)
+                        .zIndex(2)
                     }
                 }
                 .frame(width: w, height: 28)
