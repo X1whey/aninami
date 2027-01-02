@@ -35,11 +35,6 @@ struct PlayerView: View {
     @State private var pendingSideTap: Task<Void, Never>?
     @State private var seekAccum = 0
 
-    // Свайп по экрану: перемотка как ползунком.
-    @State private var scrubbing = false
-    @State private var scrubStart: Double = 0
-    @State private var scrubTarget: Double = 0
-
     // Конец серии: отсчёт до следующей и повтор последней.
     @State private var nextCountdown: Int?
     @State private var countdownTask: Task<Void, Never>?
@@ -227,17 +222,14 @@ struct PlayerView: View {
                         .frame(width: fullW * 0.33, height: fullH)
                         .contentShape(Rectangle())
                         .gesture(SpatialTapGesture().onEnded { _ in sideTap(-1) })
-                        .simultaneousGesture(swipeSeek)
                     Color.clear
                         .frame(height: fullH)
                         .contentShape(Rectangle())
                         .onTapGesture(count: 1) { centerTap() }
-                        .simultaneousGesture(swipeSeek)
                     Color.clear
                         .frame(width: fullW * 0.33, height: fullH)
                         .contentShape(Rectangle())
                         .gesture(SpatialTapGesture().onEnded { _ in sideTap(1) })
-                        .simultaneousGesture(swipeSeek)
                 }
                 .frame(width: fullW, height: fullH)
 
@@ -344,34 +336,6 @@ struct PlayerView: View {
             .animation(.easeOut(duration: 0.2), value: showReplay)
             .animation(.easeOut(duration: 0.2), value: episodeToast)
         }
-    }
-
-    /// Перемотка свайпом влево-вправо: за полный экран примерно две минуты.
-    private var swipeSeek: some Gesture {
-        DragGesture(minimumDistance: 24)
-            .onChanged { g in
-                if !scrubbing {
-                    scrubbing = true
-                    scrubStart = engine.position
-                }
-                let target = scrubStart + Double(g.translation.width) * 0.15
-                let limit = engine.duration > 0 ? engine.duration : target
-                scrubTarget = max(0, min(target, limit))
-                let d = scrubTarget - scrubStart
-                let seconds = Int(abs(d).rounded())
-                seekFlash = d >= 0 ? "+\(seconds) с" : "−\(seconds) с"
-            }
-            .onEnded { _ in
-                guard scrubbing else { return }
-                scrubbing = false
-                engine.seek(to: scrubTarget)
-                flashTask?.cancel()
-                flashTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                    guard !Task.isCancelled else { return }
-                    seekFlash = nil
-                }
-            }
     }
 
     /// Мягкое затемнение сверху и снизу, чтобы текст и иконки читались на любом видео.

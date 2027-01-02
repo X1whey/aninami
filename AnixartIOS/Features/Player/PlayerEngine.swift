@@ -44,6 +44,8 @@ final class PlayerEngine: NSObject, ObservableObject {
     private var proxyPort: UInt16?
     private var lastErrorText = ""
     private var timeControlObserver: NSKeyValueObservation?
+    private var seekTarget: Double?
+    private var seekToken = 0
     var onEnded: (() -> Void)?
 
     override init() {
@@ -61,7 +63,8 @@ final class PlayerEngine: NSObject, ObservableObject {
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] t in
             guard let self else { return }
             let sec = CMTimeGetSeconds(t)
-            if sec.isFinite { self.position = sec }
+            // Пока идёт наша серия скипов, позицию ведём сами, таймер её не перебивает.
+            if sec.isFinite, self.seekTarget == nil { self.position = sec }
             if let d = self.player.currentItem?.duration {
                 let ds = CMTimeGetSeconds(d)
                 if ds.isFinite && ds > 0 { self.duration = ds }
@@ -86,6 +89,8 @@ final class PlayerEngine: NSObject, ObservableObject {
         player.replaceCurrentItem(with: nil)
         isPlaying = false
         isBuffering = true
+        seekTarget = nil
+        seekToken += 1
         position = 0
         duration = 0
         qualities = []
@@ -193,6 +198,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         itemStatus?.invalidate()
         isBuffering = true
         duration = 0
+        seekTarget = nil
         position = time
         phase = .playing
 
@@ -288,13 +294,33 @@ final class PlayerEngine: NSObject, ObservableObject {
     func seek(to sec: Double) {
         let maxValue = duration > 0 ? duration : sec
         let target = max(0, min(sec, maxValue))
+        seekTarget = target
         position = target
-        let tolerance = CMTime(seconds: 0.5, preferredTimescale: 600)
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: tolerance, toleranceAfter: tolerance)
+        launchSeek(to: target)
     }
 
+    /// Быстрые скипы: цель считается от последней цели, старые перемотки отменяются.
     func skip(_ delta: Double) {
-        seek(to: position + delta)
+        seek(to: (seekTarget ?? position) + delta)
+    }
+
+    private func launchSeek(to target: Double) {
+        seekToken += 1
+        let token = seekToken
+        player.currentItem?.cancelPendingSeeks()
+        let time = CMTime(seconds: target, preferredTimescale: 600)
+        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.seekToken == token else { return }
+                self.seekTarget = nil
+            }
+        }
+        // Если система не прислала окончание перемотки, через секунду возвращаем обычный ход времени.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard let self, self.seekToken == token, self.seekTarget != nil else { return }
+            self.seekTarget = nil
+        }
     }
 
     func setSpeed(_ s: Float) {
