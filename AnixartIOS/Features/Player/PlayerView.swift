@@ -254,6 +254,8 @@ struct PlayerView: View {
                     VStack(spacing: 0) {
                         topBar
                             .padding(.top, ins.top + 6)
+                            .padding(.leading, ins.leading + 4)
+                            .padding(.trailing, ins.trailing + 4)
                         Spacer(minLength: 0)
                         bottomPanel
                             .padding(.leading, ins.leading + 12)
