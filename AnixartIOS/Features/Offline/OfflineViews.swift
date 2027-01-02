@@ -20,114 +20,149 @@ struct OfflinePoster: View {
     }
 }
 
-/// Главная без интернета: только скачанные аниме, с постером и инфой.
+/// Заголовок серии с номером впереди: «1: фантом».
+func offlineEpisodeTitle(position: Int, name: String?) -> String {
+    let raw = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if raw.isEmpty { return "Серия \(position)" }
+    if raw.range(of: "^\\d+\\s*:", options: .regularExpression) != nil { return raw }
+    return "\(position): \(raw)"
+}
+
+/// Главная без интернета в том же оформлении, что и обычная: чипы, «Популярное», сетка постеров.
 struct HomeOfflineView: View {
     var onRetry: () -> Void = {}
     @EnvironmentObject private var settings: SettingsStore
     @ObservedObject private var offline = OfflineStore.shared
 
+    private let sorts = ["Популярное", "Новинки", "Рейтинг", "Обновления"]
+    private let columns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12)
+    ]
+
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    Image(systemName: "airplane.circle.fill")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(settings.theme.accent)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Офлайн-режим")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(.white)
-                        Text("Нет интернета. Доступны скачанные аниме.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.white.opacity(0.6))
+            LazyVStack(alignment: .leading, spacing: 12) {
+                offlineBanner
+                sortChips
+                SectionTitle(text: "Популярное")
+                LazyVGrid(columns: columns, spacing: 16) {
+                    ForEach(offline.downloadedReleases) { release in
+                        NavigationLink {
+                            OfflineReleaseView(release: release)
+                        } label: {
+                            OfflinePosterTile(release: release)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    Spacer(minLength: 8)
-                    Button {
-                        onRetry()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .frame(width: 36, height: 36)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Обновить")
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 4)
-
-                ForEach(offline.downloadedReleases) { release in
-                    NavigationLink {
-                        OfflineReleaseView(release: release)
-                    } label: {
-                        offlineRow(release)
-                    }
-                    .buttonStyle(.plain)
-                    Divider()
-                        .overlay(Color.white.opacity(0.07))
-                        .padding(.leading, 112)
-                }
+                .animation(settings.animation, value: offline.downloadedReleases.count)
             }
             .padding(.bottom, 28)
         }
         .scrollIndicators(.hidden)
     }
 
-    private func offlineRow(_ release: OfflineRelease) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            OfflinePoster(url: offline.posterURL(for: release, width: 300), cornerRadius: CGFloat(settings.cardCorner))
-                .frame(width: 84, height: 120)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(release.title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                if let original = release.originalTitle {
-                    Text(original)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .lineLimit(1)
-                }
-                Text(subtitle(release))
-                    .font(.system(size: 13))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .lineLimit(2)
-                Spacer(minLength: 0)
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.down.circle.fill")
-                        .font(.system(size: 12))
-                    Text("Скачано серий: \(offline.downloadedCount(releaseID: release.releaseID))")
-                        .font(.system(size: 12, weight: .medium))
-                }
+    private var offlineBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "airplane.circle.fill")
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(settings.theme.accent)
+            Text("Офлайн-режим · скачано: \(offline.downloadedReleases.count)")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.7))
+            Spacer(minLength: 8)
+            Button {
+                onRetry()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
             }
-            Spacer(minLength: 0)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Обновить")
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .contentShape(Rectangle())
+        .padding(.top, 4)
     }
 
-    private func subtitle(_ release: OfflineRelease) -> String {
-        var parts: [String] = []
-        if let year = release.year, !year.isEmpty { parts.append(year) }
-        if let grade = release.grade, grade > 0 { parts.append(String(format: "%.1f", grade)) }
-        if let genres = release.genres, !genres.isEmpty { parts.append(genres) }
-        return parts.joined(separator: " · ")
+    private var sortChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(sorts.enumerated()), id: \.offset) { index, title in
+                    Text(title)
+                        .font(.system(size: 13, weight: index == 0 ? .semibold : .regular))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(
+                            index == 0
+                                ? AnyShapeStyle(LinearGradient(colors: [settings.theme.accent, settings.theme.accent2],
+                                                               startPoint: .topLeading, endPoint: .bottomTrailing))
+                                : AnyShapeStyle(Color.white.opacity(0.09)),
+                            in: Capsule()
+                        )
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(index == 0 ? 0.25 : 0.10), lineWidth: 1))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+        }
     }
 }
 
-/// Карточка скачанного аниме без интернета: постер, инфа и список серий из памяти.
+/// Карточка скачанного релиза в сетке, как обычный PosterTile.
+struct OfflinePosterTile: View {
+    let release: OfflineRelease
+    @EnvironmentObject private var settings: SettingsStore
+    @ObservedObject private var offline = OfflineStore.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .topTrailing) {
+                OfflinePoster(url: offline.posterURL(for: release, width: 300), cornerRadius: CGFloat(settings.cardCorner))
+                    .aspectRatio(2.0 / 3.0, contentMode: .fit)
+                if settings.showRatings, let grade = release.grade, grade > 0 {
+                    HStack(spacing: 2) {
+                        Image(systemName: "star.fill").font(.system(size: 9))
+                        Text(String(format: "%.1f", grade)).font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .glassCapsule(tint: nil, interactive: false)
+                    .padding(6)
+                }
+            }
+            Text(release.title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.92))
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+        }
+    }
+}
+
+/// Карточка скачанного аниме без интернета в обычном оформлении Aninami:
+/// постер, рейтинг, жанры, описание, факты и серии из памяти.
 struct OfflineReleaseView: View {
     let release: OfflineRelease
 
     @EnvironmentObject private var settings: SettingsStore
     @ObservedObject private var offline = OfflineStore.shared
     @State private var playerRoute: PlayerRoute?
+    @State private var descriptionExpanded = false
 
     private var episodes: [OfflineItem] {
         offline.downloadedEpisodes(releaseID: release.releaseID)
+    }
+
+    private var genres: [String] {
+        (release.genres ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     var body: some View {
@@ -136,15 +171,11 @@ struct OfflineReleaseView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header
-                    if let text = release.description, !text.isEmpty {
-                        Text(text)
-                            .font(.system(size: 14))
-                            .foregroundStyle(.white.opacity(0.88))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 16)
-                    }
-                    facts
+                    if !genres.isEmpty { genreRow }
+                    descriptionBlock
+                    factsBlock
                     episodesBlock
+                    offlineNote
                 }
                 .padding(.top, 4)
                 .padding(.bottom, 28)
@@ -153,6 +184,7 @@ struct OfflineReleaseView: View {
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .fullScreenCover(item: $playerRoute) { route in
             PlayerView(route: route)
         }
@@ -160,40 +192,93 @@ struct OfflineReleaseView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 14) {
-            OfflinePoster(url: offline.posterURL(for: release, width: 400), cornerRadius: CGFloat(settings.cardCorner))
-                .frame(width: 120, height: 172)
+            OfflinePoster(url: offline.posterURL(for: release, width: 500), cornerRadius: CGFloat(settings.cardCorner))
+                .frame(width: 130, height: 190)
             VStack(alignment: .leading, spacing: 6) {
                 Text(release.title)
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.system(size: 21, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
-                if let original = release.originalTitle {
+                    .fixedSize(horizontal: false, vertical: true)
+                if let original = release.originalTitle, !original.isEmpty {
                     Text(original)
                         .font(.system(size: 13))
                         .foregroundStyle(.white.opacity(0.6))
+                        .lineLimit(2)
                 }
-                if let year = release.year, !year.isEmpty {
-                    Text(year)
-                        .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                if let grade = release.grade, grade > 0 {
-                    Text(String(format: "Рейтинг %.1f", grade))
-                        .font(.system(size: 14, weight: .semibold))
+                HStack(spacing: 8) {
+                    if let grade = release.grade, grade > 0 {
+                        HStack(spacing: 3) {
+                            Image(systemName: "star.fill").font(.system(size: 10))
+                            Text(String(format: "%.1f", grade)).font(.system(size: 13, weight: .semibold))
+                        }
                         .foregroundStyle(settings.theme.accent)
+                    }
+                    if let year = release.year, !year.isEmpty {
+                        Text(year)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                    if let status = release.statusName, !status.isEmpty {
+                        Text(status)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(0.7))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.white.opacity(0.08), in: Capsule())
+                    }
                 }
-                if let genres = release.genres, !genres.isEmpty {
-                    Text(genres)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.6))
-                        .lineLimit(3)
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.down.circle.fill").font(.system(size: 12))
+                    Text("Скачано серий: \(offline.downloadedCount(releaseID: release.releaseID))")
+                        .font(.system(size: 12, weight: .semibold))
                 }
+                .foregroundStyle(settings.theme.accent)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
     }
 
-    private var facts: some View {
+    private var genreRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(genres, id: \.self) { genre in
+                    Text(genre)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Color.white.opacity(0.08), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    @ViewBuilder
+    private var descriptionBlock: some View {
+        let text = release.description ?? ""
+        if !text.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(text)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .lineLimit(descriptionExpanded ? nil : 5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                Button(descriptionExpanded ? "Свернуть" : "Читать далее") {
+                    withAnimation(.easeInOut(duration: 0.2)) { descriptionExpanded.toggle() }
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(settings.theme.accent)
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private var factsBlock: some View {
         let rows: [(String, String?)] = [
             ("Тип", release.categoryName),
             ("Год", release.year),
@@ -209,34 +294,37 @@ struct OfflineReleaseView: View {
         ].filter { ($0.1 ?? "").isEmpty == false }
         return Group {
             if !rows.isEmpty {
-                GlassCard(cornerRadius: CGFloat(settings.cardCorner)) {
-                    VStack(spacing: 0) {
-                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                            HStack(alignment: .top, spacing: 12) {
-                                Text(row.0)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(.white.opacity(0.5))
-                                    .frame(width: 100, alignment: .leading)
-                                Text(row.1 ?? "")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .padding(.vertical, 7)
-                            if row.0 != rows.last?.0 {
-                                Divider().overlay(Color.white.opacity(0.08))
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionTitle(text: "Информация")
+                    GlassCard(cornerRadius: CGFloat(settings.cardCorner)) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                                HStack(alignment: .top, spacing: 12) {
+                                    Text(row.0)
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.white.opacity(0.5))
+                                        .frame(width: 100, alignment: .leading)
+                                    Text(row.1 ?? "")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .padding(.vertical, 7)
+                                if row.0 != rows.last?.0 {
+                                    Divider().overlay(Color.white.opacity(0.08))
+                                }
                             }
                         }
                     }
+                    .padding(.horizontal, 16)
                 }
-                .padding(.horizontal, 16)
             }
         }
     }
 
     private var episodesBlock: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionTitle(text: "Скачанные серии")
+            SectionTitle(text: "Серии")
             ForEach(groupedKeys, id: \.self) { key in
                 let list = grouped[key] ?? []
                 if let first = list.first {
@@ -251,16 +339,14 @@ struct OfflineReleaseView: View {
                             play(item, group: list)
                         } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: "play.circle.fill")
-                                    .font(.system(size: 20))
-                                    .foregroundStyle(settings.theme.accent)
-                                Text(item.title)
-                                    .font(.system(size: 16, weight: .semibold))
+                                Text(offlineEpisodeTitle(position: item.position, name: item.title))
+                                    .font(.system(size: 17, weight: .semibold))
                                     .foregroundStyle(.white)
+                                    .lineLimit(1)
                                 Spacer(minLength: 0)
                                 Image(systemName: "arrow.down.circle.fill")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(.white.opacity(0.45))
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(settings.theme.accent.opacity(0.85))
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
@@ -274,6 +360,19 @@ struct OfflineReleaseView: View {
                 }
             }
         }
+    }
+
+    private var offlineNote: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "airplane.circle.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(settings.theme.accent)
+            Text("Скачанные серии играют без интернета.")
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.55))
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
     }
 
     private var grouped: [String: [OfflineItem]] {

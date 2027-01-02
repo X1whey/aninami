@@ -61,6 +61,11 @@ final class OfflineStore: NSObject, ObservableObject {
     private let postersFolder: URL
     private var active: [String: FileDownloader] = [:]
 
+    /// Очередь загрузок: не больше двух файлов одновременно.
+    private var running = 0
+    private let maxConcurrent = 2
+    private var pendingJobs: [() -> Void] = []
+
     /// Минимальный размер настоящего видео: всё, что меньше, — битый файл или плейлист.
     static let minimumFileSize: Int64 = 50_000
 
@@ -168,62 +173,89 @@ final class OfflineStore: NSObject, ObservableObject {
         failed.remove(k)
         progress[k] = 0
         saveRelease(release)
+        schedule { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.runDownload(release: release, type: type, source: source, episode: episode, height: height, key: k)
+                self.jobFinished()
+            }
+        }
+    }
+
+    private func schedule(_ job: @escaping () -> Void) {
+        if running < maxConcurrent {
+            running += 1
+            job()
+        } else {
+            pendingJobs.append(job)
+        }
+    }
+
+    private func jobFinished() {
+        running = max(0, running - 1)
+        if !pendingJobs.isEmpty {
+            let next = pendingJobs.removeFirst()
+            running += 1
+            next()
+        }
+    }
+
+    @MainActor
+    private func runDownload(release: Release, type: ReleaseType, source: ReleaseSource, episode: ReleaseEpisode, height: Int?, key k: String) async {
         let api = AnixartAPI()
         let folder = self.folder
-        Task { @MainActor in
-            do {
-                let stream: PreparedStream
-                // Kodik выключен: скачиваем только с Animelib.
-                if StreamExtractor.kodikEnabled, source.id != AnimelibAPI.sourceID {
-                    let target = try await api.target(releaseID: release.id, sourceID: source.id, position: episode.position)
-                    guard let raw = target.playableURLString, let url = URL(string: raw) else {
-                        throw StreamError.empty
-                    }
-                    stream = try await StreamExtractor.prepare(pageURL: url, position: episode.position)
-                } else {
-                    guard source.id == AnimelibAPI.sourceID, let raw = episode.url,
-                          let epID = Int(raw.components(separatedBy: "/").last ?? "") else {
-                        throw StreamError.empty
-                    }
-                    stream = try await AnimelibAPI.stream(episodeID: epID, preferredTeam: type.name)
-                }
-                guard let pick = Self.pick(stream.qualities, preferredHeight: height) else { throw StreamError.empty }
-                // Скачать можно только прямой файл. HLS-плейлист (m3u8) не видео.
-                let link = pick.url.absoluteString.lowercased()
-                if link.contains(".m3u8") { throw StreamError.empty }
-                let fileName = "r\(release.id)_t\(type.id)_s\(source.id)_p\(episode.position).mp4"
-                let temp = folder.appendingPathComponent(fileName + ".part")
-                try? FileManager.default.removeItem(at: temp)
-                let downloader = FileDownloader(
-                    url: pick.url, headers: stream.headers, temp: temp,
-                    onProgress: { [weak self] value in
-                        Task { @MainActor in self?.progress[k] = value }
-                    }
-                )
-                active[k] = downloader
-                _ = try await downloader.start()
-                let size = (try? FileManager.default.attributesOfItem(atPath: temp.path)[.size] as? NSNumber)?.int64Value ?? 0
-                guard size >= Self.minimumFileSize else {
-                    try? FileManager.default.removeItem(at: temp)
+        do {
+            let stream: PreparedStream
+            // Kodik выключен: скачиваем только с Animelib.
+            if StreamExtractor.kodikEnabled, source.id != AnimelibAPI.sourceID {
+                let target = try await api.target(releaseID: release.id, sourceID: source.id, position: episode.position)
+                guard let raw = target.playableURLString, let url = URL(string: raw) else {
                     throw StreamError.empty
                 }
-                let final = folder.appendingPathComponent(fileName)
-                try? FileManager.default.removeItem(at: final)
-                try FileManager.default.moveItem(at: temp, to: final)
-                active[k] = nil
-                progress[k] = nil
-                items[k] = OfflineItem(
-                    releaseID: release.id, typeID: type.id, typeName: type.name,
-                    typeIsSubtitles: type.isSubtitles, sourceID: source.id, sourceName: source.name,
-                    position: episode.position, title: episode.title, fileName: fileName,
-                    qualityHeight: pick.height
-                )
-                saveIndex()
-            } catch {
-                active[k] = nil
-                progress[k] = nil
-                failed.insert(k)
+                stream = try await StreamExtractor.prepare(pageURL: url, position: episode.position)
+            } else {
+                guard source.id == AnimelibAPI.sourceID, let raw = episode.url,
+                      let epID = Int(raw.components(separatedBy: "/").last ?? "") else {
+                    throw StreamError.empty
+                }
+                stream = try await AnimelibAPI.stream(episodeID: epID, preferredTeam: type.name)
             }
+            guard let pick = Self.pick(stream.qualities, preferredHeight: height) else { throw StreamError.empty }
+            // Скачать можно только прямой файл. HLS-плейлист (m3u8) не видео.
+            let link = pick.url.absoluteString.lowercased()
+            if link.contains(".m3u8") { throw StreamError.empty }
+            let fileName = "r\(release.id)_t\(type.id)_s\(source.id)_p\(episode.position).mp4"
+            let temp = folder.appendingPathComponent(fileName + ".part")
+            try? FileManager.default.removeItem(at: temp)
+            let downloader = FileDownloader(
+                url: pick.url, headers: stream.headers, destination: temp,
+                onProgress: { [weak self] value in
+                    Task { @MainActor in self?.progress[k] = value }
+                }
+            )
+            active[k] = downloader
+            let saved = try await downloader.start()
+            let size = (try? FileManager.default.attributesOfItem(atPath: saved.path)[.size] as? NSNumber)?.int64Value ?? 0
+            guard size >= Self.minimumFileSize else {
+                try? FileManager.default.removeItem(at: saved)
+                throw StreamError.empty
+            }
+            let final = folder.appendingPathComponent(fileName)
+            try? FileManager.default.removeItem(at: final)
+            try FileManager.default.moveItem(at: saved, to: final)
+            active[k] = nil
+            progress[k] = nil
+            items[k] = OfflineItem(
+                releaseID: release.id, typeID: type.id, typeName: type.name,
+                typeIsSubtitles: type.isSubtitles, sourceID: source.id, sourceName: source.name,
+                position: episode.position, title: episode.title, fileName: fileName,
+                qualityHeight: pick.height
+            )
+            saveIndex()
+        } catch {
+            active[k] = nil
+            progress[k] = nil
+            failed.insert(k)
         }
     }
 
@@ -297,13 +329,14 @@ final class OfflineStore: NSObject, ObservableObject {
         )
     }
 
+    /// По умолчанию 1080p, если его нет — ближайшее ниже, потом лучшее из доступного.
     private static func pick(_ qualities: [PlayableQuality], preferredHeight: Int? = nil) -> PlayableQuality? {
         let direct = qualities.filter { !$0.url.absoluteString.lowercased().contains(".m3u8") }
         let pool = direct.isEmpty ? qualities : direct
         guard !pool.isEmpty else { return nil }
-        if let want = preferredHeight, let exact = pool.first(where: { $0.height == want }) { return exact }
-        if let hd = pool.first(where: { $0.height == 1080 }) { return hd }
-        if let under = pool.filter({ $0.height > 0 && $0.height <= 1080 }).max(by: { $0.height < $1.height }) { return under }
+        let want = preferredHeight ?? 1080
+        if let exact = pool.first(where: { $0.height == want }) { return exact }
+        if let under = pool.filter({ $0.height > 0 && $0.height < want }).max(by: { $0.height < $1.height }) { return under }
         if let best = pool.max(by: { $0.height < $1.height }) { return best }
         return pool.first
     }
@@ -351,76 +384,85 @@ final class OfflineStore: NSObject, ObservableObject {
     }
 }
 
-/// Скачивание одного файла с прогрессом и заголовками источника.
-private final class FileDownloader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+/// Системная загрузка файла: iOS сама пишет поток на диск, прогресс шлётся не чаще 5 раз в секунду.
+private final class FileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let url: URL
     private let headers: [String: String]
-    private let temp: URL
+    private let destination: URL
     private let onProgress: @Sendable (Double) -> Void
     private var continuation: CheckedContinuation<URL, Error>?
     private var session: URLSession?
-    private var handle: FileHandle?
-    private var expected: Int64 = -1
-    private var received: Int64 = 0
+    private var task: URLSessionDownloadTask?
+    private var lastSent = Date.distantPast
+    private var moved = false
+    private var failure: Error?
     private var finished = false
 
-    init(url: URL, headers: [String: String], temp: URL, onProgress: @escaping @Sendable (Double) -> Void) {
+    init(url: URL, headers: [String: String], destination: URL, onProgress: @escaping @Sendable (Double) -> Void) {
         self.url = url
         self.headers = headers
-        self.temp = temp
+        self.destination = destination
         self.onProgress = onProgress
     }
 
     func start() async throws -> URL {
         try await withCheckedThrowingContinuation { cont in
             self.continuation = cont
-            FileManager.default.createFile(atPath: temp.path, contents: nil)
-            handle = try? FileHandle(forWritingTo: temp)
             let config = URLSessionConfiguration.ephemeral
             config.timeoutIntervalForRequest = 30
             config.timeoutIntervalForResource = 3600
+            config.httpMaximumConnectionsPerHost = 4
             let s = URLSession(configuration: config, delegate: self, delegateQueue: nil)
             session = s
             var request = URLRequest(url: url)
             for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
-            s.dataTask(with: request).resume()
+            let t = s.downloadTask(with: request)
+            task = t
+            t.resume()
         }
     }
 
     private func finish(_ result: Result<URL, Error>) {
         guard !finished else { return }
         finished = true
-        try? handle?.close()
-        handle = nil
-        session?.invalidateAndCancel()
+        session?.finishTasksAndInvalidate()
         session = nil
         continuation?.resume(with: result)
         continuation = nil
     }
 
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            completionHandler(.cancel)
-            finish(.failure(APIError.httpStatus(http.statusCode)))
-            return
-        }
-        expected = response.expectedContentLength
-        completionHandler(.allow)
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard totalBytesExpectedToWrite > 0 else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastSent) >= 0.2 else { return }
+        lastSent = now
+        onProgress(min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
     }
 
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        handle?.write(data)
-        received += Int64(data.count)
-        if expected > 0 {
-            onProgress(min(1, Double(received) / Double(expected)))
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            failure = APIError.httpStatus(http.statusCode)
+            return
+        }
+        do {
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: location, to: destination)
+            moved = true
+        } catch {
+            failure = error
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error {
             finish(.failure(error))
+        } else if let failure {
+            finish(.failure(failure))
+        } else if moved {
+            onProgress(1)
+            finish(.success(destination))
         } else {
-            finish(.success(temp))
+            finish(.failure(StreamError.empty))
         }
     }
 }
