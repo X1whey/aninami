@@ -402,10 +402,11 @@ struct PlayerView: View {
         seekAccum += 10
         engine.skip(Double(side) * 10)
         flashTask?.cancel()
-        let text = side < 0 ? "−\(seekAccum) с" : "+\(seekAccum) с"
+        let target = timeText(engine.position)
+        let text = side < 0 ? "−\(seekAccum) с · \(target)" : "+\(seekAccum) с · \(target)"
         seekFlash = text
         flashTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 700_000_000)
+            try? await Task.sleep(nanoseconds: 900_000_000)
             guard !Task.isCancelled else { return }
             seekFlash = nil
         }
@@ -545,7 +546,8 @@ struct PlayerView: View {
             PlayerTimeBar(
                 progress: engine.progress,
                 softWhite: softWhite,
-                onSeek: { v in engine.seek(to: v) }
+                onSeek: { v in engine.seek(to: v) },
+                onPreview: { v, done in engine.preview(at: v, completion: done) }
             )
 
             HStack(spacing: 0) {
@@ -817,13 +819,18 @@ struct PlayerView: View {
     }
 }
 
-/// Полоса времени: ползунок и две подписи. Перерисовывается только она, не весь экран.
+/// Полоса времени: ползунок, две подписи и превью кадра при перетаскивании.
 private struct PlayerTimeBar: View {
     @ObservedObject var progress: PlaybackProgress
     let softWhite: Color
     let onSeek: (Double) -> Void
+    let onPreview: (Double, @escaping (UIImage?) -> Void) -> Void
     @State private var dragging = false
     @State private var dragValue: Double = 0
+    @State private var previewImage: UIImage?
+    @State private var previewAt: Double = 0
+    @State private var lastPreview: Double = -10
+    @State private var previewToken = 0
 
     var body: some View {
         HStack(spacing: 8) {
@@ -831,19 +838,60 @@ private struct PlayerTimeBar: View {
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(softWhite)
                 .fixedSize()
-            PlayerSlider(
-                value: dragging ? dragValue : progress.position,
-                maxValue: max(progress.duration, 1),
-                accent: softWhite,
-                onDragging: { v in
-                    dragging = true
-                    dragValue = v
-                },
-                onEnd: { v in
-                    dragging = false
-                    onSeek(v)
+            GeometryReader { geo in
+                let w = geo.size.width
+                let maxV = max(progress.duration, 1)
+                let shown = dragging ? dragValue : progress.position
+                ZStack(alignment: .topLeading) {
+                    PlayerSlider(
+                        value: shown,
+                        maxValue: maxV,
+                        accent: softWhite,
+                        onDragging: { v in
+                            dragging = true
+                            dragValue = v
+                            guard abs(v - lastPreview) >= 0.8 else { return }
+                            lastPreview = v
+                            previewAt = v
+                            previewToken += 1
+                            let token = previewToken
+                            onPreview(v) { image in
+                                guard token == previewToken, let image else { return }
+                                previewImage = image
+                            }
+                        },
+                        onEnd: { v in
+                            dragging = false
+                            previewImage = nil
+                            lastPreview = -10
+                            previewToken += 1
+                            onSeek(v)
+                        }
+                    )
+                    if dragging, let image = previewImage {
+                        let bw: CGFloat = 156
+                        let bh: CGFloat = 88
+                        let x = min(max(0, CGFloat(shown / maxV) * w - bw / 2), max(0, w - bw))
+                        VStack(spacing: 3) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: bw - 6, height: bh - 6)
+                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            Text(timeText(previewAt))
+                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(.white)
+                        }
+                        .padding(3)
+                        .frame(width: bw)
+                        .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .offset(x: x, y: -(bh + 14))
+                        .allowsHitTesting(false)
+                    }
                 }
-            )
+                .frame(width: w, height: 28)
+            }
+            .frame(height: 28)
             Text(timeText(progress.duration))
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(softWhite.opacity(0.75))
