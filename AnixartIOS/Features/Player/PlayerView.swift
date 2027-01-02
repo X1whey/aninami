@@ -402,11 +402,10 @@ struct PlayerView: View {
         seekAccum += 10
         engine.skip(Double(side) * 10)
         flashTask?.cancel()
-        let target = timeText(engine.position)
-        let text = side < 0 ? "−\(seekAccum) с · \(target)" : "+\(seekAccum) с · \(target)"
+        let text = side < 0 ? "−\(seekAccum) с" : "+\(seekAccum) с"
         seekFlash = text
         flashTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 900_000_000)
+            try? await Task.sleep(nanoseconds: 700_000_000)
             guard !Task.isCancelled else { return }
             seekFlash = nil
         }
