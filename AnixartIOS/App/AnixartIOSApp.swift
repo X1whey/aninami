@@ -8,6 +8,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         AppDelegate.orientationMask
     }
+
+    /// iOS будит приложение, когда фоновая загрузка серий закончилась.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        _ = OfflineStore.shared
+        BackgroundDownloads.shared.handleEvents(completionHandler)
+    }
 }
 
 @main

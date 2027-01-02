@@ -10,7 +10,7 @@ struct OfflineItem: Codable, Identifiable, Hashable {
     let sourceID: Int
     let sourceName: String
     let position: Int
-    let title: String
+    let title: String?
     let fileName: String
     let qualityHeight: Int
 
@@ -47,8 +47,25 @@ private struct OfflineIndex: Codable {
     var releases: [OfflineRelease] = []
 }
 
+/// Задание фоновой загрузки: всё, что нужно, чтобы докачать файл после перезапуска приложения.
+private struct DownloadMeta: Codable {
+    let key: String
+    let urlString: String
+    let headers: [String: String]
+    let releaseID: Int
+    let typeID: Int
+    let typeName: String
+    let typeIsSubtitles: Bool
+    let sourceID: Int
+    let sourceName: String
+    let position: Int
+    let title: String?
+    let fileName: String
+    let qualityHeight: Int
+}
+
 /// Скачивает серии в память приложения и играет их без интернета.
-/// Файлы лежат в Documents/Offline, список скачанного — в index.json рядом.
+/// Загрузка идёт фоновой сессией iOS: файл качается, даже когда приложение свёрнуто.
 final class OfflineStore: NSObject, ObservableObject {
     static let shared = OfflineStore()
 
@@ -59,14 +76,13 @@ final class OfflineStore: NSObject, ObservableObject {
 
     private let folder: URL
     private let postersFolder: URL
-    private var active: [String: FileDownloader] = [:]
-
-    /// Очередь загрузок: не больше двух файлов одновременно.
-    private var running = 0
+    private var pending: [String: DownloadMeta] = [:]
+    private var pendingOrder: [String] = []
+    private var activeKeys = Set<String>()
+    private var resolving = 0
     private let maxConcurrent = 2
-    private var pendingJobs: [() -> Void] = []
+    private var pendingResolveJobs: [() -> Void] = []
 
-    /// Минимальный размер настоящего видео: всё, что меньше, — битый файл или плейлист.
     static let minimumFileSize: Int64 = 50_000
 
     static func key(releaseID: Int, typeID: Int, sourceID: Int, position: Int) -> String {
@@ -74,6 +90,7 @@ final class OfflineStore: NSObject, ObservableObject {
     }
 
     private var indexURL: URL { folder.appendingPathComponent("index.json") }
+    private var pendingURL: URL { folder.appendingPathComponent("pending.json") }
 
     private override init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
@@ -84,6 +101,17 @@ final class OfflineStore: NSObject, ObservableObject {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: postersFolder, withIntermediateDirectories: true)
         loadIndex()
+        loadPending()
+        let downloads = BackgroundDownloads.shared
+        downloads.onProgress = { [weak self] key, value in self?.progress[key] = value }
+        downloads.onFile = { [weak self] key, location in self?.finishFile(key: key, location: location) }
+        downloads.onComplete = { [weak self] key, error in self?.complete(key: key, error: error) }
+        // Подхватываем задачи, которые iOS уже качает или докачивает в фоне.
+        downloads.restore { [weak self] keys in
+            guard let self else { return }
+            self.activeKeys = keys
+            self.pump()
+        }
     }
 
     // MARK: - Состояние
@@ -104,11 +132,13 @@ final class OfflineStore: NSObject, ObservableObject {
     }
 
     func isDownloading(releaseID: Int, typeID: Int, sourceID: Int, position: Int) -> Bool {
-        progress[Self.key(releaseID: releaseID, typeID: typeID, sourceID: sourceID, position: position)] != nil
+        let k = Self.key(releaseID: releaseID, typeID: typeID, sourceID: sourceID, position: position)
+        return progress[k] != nil || pending[k] != nil || activeKeys.contains(k)
     }
 
     func downloadProgress(releaseID: Int, typeID: Int, sourceID: Int, position: Int) -> Double? {
-        progress[Self.key(releaseID: releaseID, typeID: typeID, sourceID: sourceID, position: position)]
+        let k = Self.key(releaseID: releaseID, typeID: typeID, sourceID: sourceID, position: position)
+        return progress[k] ?? (pending[k] != nil ? 0 : nil)
     }
 
     func didFail(releaseID: Int, typeID: Int, sourceID: Int, position: Int) -> Bool {
@@ -169,41 +199,41 @@ final class OfflineStore: NSObject, ObservableObject {
     @MainActor
     func download(release: Release, type: ReleaseType, source: ReleaseSource, episode: ReleaseEpisode, height: Int? = nil) {
         let k = Self.key(releaseID: release.id, typeID: type.id, sourceID: source.id, position: episode.position)
-        guard items[k] == nil, progress[k] == nil else { return }
+        guard items[k] == nil, progress[k] == nil, pending[k] == nil else { return }
         failed.remove(k)
         progress[k] = 0
         saveRelease(release)
         schedule { [weak self] in
             guard let self else { return }
             Task { @MainActor in
-                await self.runDownload(release: release, type: type, source: source, episode: episode, height: height, key: k)
-                self.jobFinished()
+                await self.resolveAndStart(release: release, type: type, source: source, episode: episode, height: height, key: k)
+                self.resolveFinished()
             }
         }
     }
 
+    /// Готовим ссылку на видео (не больше двух одновременно), затем отдаём файл фоновой загрузке iOS.
     private func schedule(_ job: @escaping () -> Void) {
-        if running < maxConcurrent {
-            running += 1
+        if resolving < maxConcurrent {
+            resolving += 1
             job()
         } else {
-            pendingJobs.append(job)
+            pendingResolveJobs.append(job)
         }
     }
 
-    private func jobFinished() {
-        running = max(0, running - 1)
-        if !pendingJobs.isEmpty {
-            let next = pendingJobs.removeFirst()
-            running += 1
+    private func resolveFinished() {
+        resolving = max(0, resolving - 1)
+        if !pendingResolveJobs.isEmpty {
+            let next = pendingResolveJobs.removeFirst()
+            resolving += 1
             next()
         }
     }
 
     @MainActor
-    private func runDownload(release: Release, type: ReleaseType, source: ReleaseSource, episode: ReleaseEpisode, height: Int?, key k: String) async {
+    private func resolveAndStart(release: Release, type: ReleaseType, source: ReleaseSource, episode: ReleaseEpisode, height: Int?, key k: String) async {
         let api = AnixartAPI()
-        let folder = self.folder
         do {
             let stream: PreparedStream
             // Kodik выключен: скачиваем только с Animelib.
@@ -225,38 +255,95 @@ final class OfflineStore: NSObject, ObservableObject {
             let link = pick.url.absoluteString.lowercased()
             if link.contains(".m3u8") { throw StreamError.empty }
             let fileName = "r\(release.id)_t\(type.id)_s\(source.id)_p\(episode.position).mp4"
-            let temp = folder.appendingPathComponent(fileName + ".part")
-            try? FileManager.default.removeItem(at: temp)
-            let downloader = FileDownloader(
-                url: pick.url, headers: stream.headers, destination: temp,
-                onProgress: { [weak self] value in
-                    Task { @MainActor in self?.progress[k] = value }
-                }
-            )
-            active[k] = downloader
-            let saved = try await downloader.start()
-            let size = (try? FileManager.default.attributesOfItem(atPath: saved.path)[.size] as? NSNumber)?.int64Value ?? 0
-            guard size >= Self.minimumFileSize else {
-                try? FileManager.default.removeItem(at: saved)
-                throw StreamError.empty
-            }
-            let final = folder.appendingPathComponent(fileName)
-            try? FileManager.default.removeItem(at: final)
-            try FileManager.default.moveItem(at: saved, to: final)
-            active[k] = nil
-            progress[k] = nil
-            items[k] = OfflineItem(
+            let meta = DownloadMeta(
+                key: k, urlString: pick.url.absoluteString, headers: stream.headers,
                 releaseID: release.id, typeID: type.id, typeName: type.name,
                 typeIsSubtitles: type.isSubtitles, sourceID: source.id, sourceName: source.name,
                 position: episode.position, title: episode.title, fileName: fileName,
                 qualityHeight: pick.height
             )
-            saveIndex()
+            enqueue(meta)
         } catch {
-            active[k] = nil
             progress[k] = nil
             failed.insert(k)
         }
+    }
+
+    private func enqueue(_ meta: DownloadMeta) {
+        pending[meta.key] = meta
+        if !pendingOrder.contains(meta.key) { pendingOrder.append(meta.key) }
+        progress[meta.key] = 0
+        savePending()
+        pump()
+    }
+
+    /// Держим в фоне не больше двух загрузок, остальные ждут очереди.
+    private func pump() {
+        while activeKeys.count < maxConcurrent {
+            guard let nextKey = pendingOrder.first(where: { pending[$0] != nil && !activeKeys.contains($0) }) else { break }
+            guard let meta = pending[nextKey], let url = URL(string: meta.urlString) else {
+                pendingOrder.removeAll { $0 == nextKey }
+                continue
+            }
+            activeKeys.insert(nextKey)
+            BackgroundDownloads.shared.start(key: nextKey, url: url, headers: meta.headers)
+        }
+    }
+
+    private func finishFile(key: String, location: URL) {
+        guard let meta = pending[key] else { return }
+        let size = (try? FileManager.default.attributesOfItem(atPath: location.path)[.size] as? NSNumber)?.int64Value ?? 0
+        guard size >= Self.minimumFileSize else {
+            pending[key] = nil
+            pendingOrder.removeAll { $0 == key }
+            progress[key] = nil
+            failed.insert(key)
+            savePending()
+            return
+        }
+        let final = folder.appendingPathComponent(meta.fileName)
+        do {
+            try? FileManager.default.removeItem(at: final)
+            try FileManager.default.moveItem(at: location, to: final)
+        } catch {
+            pending[key] = nil
+            progress[key] = nil
+            failed.insert(key)
+            savePending()
+            return
+        }
+        items[key] = OfflineItem(
+            releaseID: meta.releaseID, typeID: meta.typeID, typeName: meta.typeName,
+            typeIsSubtitles: meta.typeIsSubtitles, sourceID: meta.sourceID, sourceName: meta.sourceName,
+            position: meta.position, title: meta.title, fileName: meta.fileName,
+            qualityHeight: meta.qualityHeight
+        )
+        pending[key] = nil
+        pendingOrder.removeAll { $0 == key }
+        progress[key] = nil
+        saveIndex()
+        savePending()
+    }
+
+    private func complete(key: String, error: Error?) {
+        activeKeys.remove(key)
+        if error != nil {
+            if pending[key] != nil || progress[key] != nil {
+                pending[key] = nil
+                pendingOrder.removeAll { $0 == key }
+                progress[key] = nil
+                failed.insert(key)
+                savePending()
+            }
+        } else if pending[key] != nil {
+            // Файл не сохранился (например, сервер вернул ошибку).
+            pending[key] = nil
+            pendingOrder.removeAll { $0 == key }
+            progress[key] = nil
+            failed.insert(key)
+            savePending()
+        }
+        pump()
     }
 
     @MainActor
@@ -341,7 +428,7 @@ final class OfflineStore: NSObject, ObservableObject {
         return pool.first
     }
 
-    // MARK: - Индекс
+    // MARK: - Индекс и очередь
 
     private func loadIndex() {
         guard let data = try? Data(contentsOf: indexURL) else { return }
@@ -382,87 +469,92 @@ final class OfflineStore: NSObject, ObservableObject {
             try? data.write(to: indexURL, options: .atomic)
         }
     }
-}
 
-/// Системная загрузка файла: iOS сама пишет поток на диск, прогресс шлётся не чаще 5 раз в секунду.
-private final class FileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    private let url: URL
-    private let headers: [String: String]
-    private let destination: URL
-    private let onProgress: @Sendable (Double) -> Void
-    private var continuation: CheckedContinuation<URL, Error>?
-    private var session: URLSession?
-    private var task: URLSessionDownloadTask?
-    private var lastSent = Date.distantPast
-    private var moved = false
-    private var failure: Error?
-    private var finished = false
-
-    init(url: URL, headers: [String: String], destination: URL, onProgress: @escaping @Sendable (Double) -> Void) {
-        self.url = url
-        self.headers = headers
-        self.destination = destination
-        self.onProgress = onProgress
-    }
-
-    func start() async throws -> URL {
-        try await withCheckedThrowingContinuation { cont in
-            self.continuation = cont
-            let config = URLSessionConfiguration.ephemeral
-            config.timeoutIntervalForRequest = 30
-            config.timeoutIntervalForResource = 3600
-            config.httpMaximumConnectionsPerHost = 4
-            let s = URLSession(configuration: config, delegate: self, delegateQueue: nil)
-            session = s
-            var request = URLRequest(url: url)
-            for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
-            let t = s.downloadTask(with: request)
-            task = t
-            t.resume()
+    private func loadPending() {
+        guard let data = try? Data(contentsOf: pendingURL),
+              let list = try? JSONDecoder().decode([DownloadMeta].self, from: data) else { return }
+        for meta in list where items[meta.key] == nil {
+            pending[meta.key] = meta
+            pendingOrder.append(meta.key)
+            progress[meta.key] = 0
         }
     }
 
-    private func finish(_ result: Result<URL, Error>) {
-        guard !finished else { return }
-        finished = true
-        session?.finishTasksAndInvalidate()
-        session = nil
-        continuation?.resume(with: result)
-        continuation = nil
+    private func savePending() {
+        let list = pendingOrder.compactMap { pending[$0] }
+        if let data = try? JSONEncoder().encode(list) {
+            try? data.write(to: pendingURL, options: .atomic)
+        }
+    }
+}
+
+/// Фоновая сессия iOS для скачивания серий: продолжает качать, когда приложение свёрнуто.
+final class BackgroundDownloads: NSObject, URLSessionDownloadDelegate {
+    static let shared = BackgroundDownloads()
+
+    var onProgress: ((String, Double) -> Void)?
+    var onFile: ((String, URL) -> Void)?
+    var onComplete: ((String, Error?) -> Void)?
+
+    private var session: URLSession!
+    private var completionHandler: (() -> Void)?
+
+    private override init() {
+        super.init()
+        let id = (Bundle.main.bundleIdentifier ?? "io.github.x1whey.aninami") + ".downloads"
+        let config = URLSessionConfiguration.background(withIdentifier: id)
+        config.isDiscretionary = false
+        config.sessionSendsLaunchEvents = true
+        config.httpMaximumConnectionsPerHost = 4
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 3600
+        session = URLSession(configuration: config, delegate: self, delegateQueue: .main)
+    }
+
+    func restore(_ handler: @escaping (Set<String>) -> Void) {
+        session.getAllTasks { tasks in
+            DispatchQueue.main.async {
+                var keys = Set<String>()
+                for t in tasks {
+                    if let d = t.taskDescription, !d.isEmpty { keys.insert(d) }
+                }
+                handler(keys)
+            }
+        }
+    }
+
+    func start(key: String, url: URL, headers: [String: String]) {
+        var req = URLRequest(url: url)
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        let task = session.downloadTask(with: req)
+        task.taskDescription = key
+        task.resume()
+    }
+
+    func handleEvents(_ completion: @escaping () -> Void) {
+        completionHandler = completion
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        DispatchQueue.main.async {
+            self.completionHandler?()
+            self.completionHandler = nil
+        }
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard totalBytesExpectedToWrite > 0 else { return }
-        let now = Date()
-        guard now.timeIntervalSince(lastSent) >= 0.2 else { return }
-        lastSent = now
-        onProgress(min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
+        guard let key = downloadTask.taskDescription, totalBytesExpectedToWrite > 0 else { return }
+        onProgress?(key, min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            failure = APIError.httpStatus(http.statusCode)
-            return
-        }
-        do {
-            try? FileManager.default.removeItem(at: destination)
-            try FileManager.default.moveItem(at: location, to: destination)
-            moved = true
-        } catch {
-            failure = error
-        }
+        guard let key = downloadTask.taskDescription else { return }
+        if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return }
+        onFile?(key, location)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error {
-            finish(.failure(error))
-        } else if let failure {
-            finish(.failure(failure))
-        } else if moved {
-            onProgress(1)
-            finish(.success(destination))
-        } else {
-            finish(.failure(StreamError.empty))
-        }
+        guard let key = task.taskDescription else { return }
+        onComplete?(key, error)
     }
 }
