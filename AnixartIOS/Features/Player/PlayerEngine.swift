@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import Combine
+import UIKit
 
 /// Движок плеера: AVPlayer со своим интерфейсом.
 /// Если ссылки извлечь не удалось, отдаёт страницу источника во встроенное окно.
@@ -312,12 +313,12 @@ final class PlayerEngine: NSObject, ObservableObject {
         seekToken += 1
         let token = seekToken
         let resume = isPlaying
-        // Пока идёт перемотка, картинка и звук старого места не идут, а экран закрыт чёрным.
-        isSeeking = true
-        if resume { player.pause() }
-        player.currentItem?.cancelPendingSeeks()
         // Скачанный файл перематываем точно, сетевому хватает ближайшего ключевого кадра.
         let local = (player.currentItem?.asset as? AVURLAsset)?.url.isFileURL == true
+        // Чёрный экран только для сети: скачанный файл перематывается мгновенно.
+        isSeeking = !local
+        if resume { player.pause() }
+        player.currentItem?.cancelPendingSeeks()
         let tol = local ? 0.0 : 0.4
         let time = CMTime(seconds: target, preferredTimescale: 600)
         let tolerance = CMTime(seconds: tol, preferredTimescale: 600)
@@ -344,6 +345,22 @@ final class PlayerEngine: NSObject, ObservableObject {
         }
         if resume, phase == .playing {
             player.playImmediately(atRate: speed)
+        }
+    }
+
+    /// Кадр видео на заданном времени для превью над ползунком.
+    func preview(at seconds: Double, completion: @escaping (UIImage?) -> Void) {
+        guard let asset = player.currentItem?.asset else { completion(nil); return }
+        let time = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let gen = AVAssetImageGenerator(asset: asset)
+            gen.appliesPreferredTrackTransform = true
+            gen.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
+            gen.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+            gen.maximumSize = CGSize(width: 320, height: 180)
+            let cg = try? gen.copyCGImage(at: time, actualTime: nil)
+            let image = cg.map { UIImage(cgImage: $0) }
+            DispatchQueue.main.async { completion(image) }
         }
     }
 
