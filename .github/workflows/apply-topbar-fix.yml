@@ -1,0 +1,25 @@
+name: apply-topbar-fix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply patch
+        run: |
+          printf '%s' 'cCA9ICdBbml4YXJ0SU9TL0ZlYXR1cmVzL1BsYXllci9QbGF5ZXJWaWV3LnN3aWZ0JwpzID0gb3BlbihwKS5yZWFkKCkKb2xkID0gJycnICAgICAgICAgICAgICAgICAgICAgICAgdG9wQmFyCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAucGFkZGluZygudG9wLCBpbnMudG9wICsgNiknJycKbmV3ID0gJycnICAgICAgICAgICAgICAgICAgICAgICAgdG9wQmFyCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAucGFkZGluZygudG9wLCBpbnMudG9wICsgNikKICAgICAgICAgICAgICAgICAgICAgICAgICAgIC5wYWRkaW5nKC5sZWFkaW5nLCBpbnMubGVhZGluZyArIDQpCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAucGFkZGluZygudHJhaWxpbmcsIGlucy50cmFpbGluZyArIDQpJycnCmFzc2VydCBvbGQgaW4gcwpzID0gcy5yZXBsYWNlKG9sZCwgbmV3KQpvcGVuKHAsICd3Jykud3JpdGUocykKcHJpbnQoJ29rJykK' | base64 -d > /tmp/patch.py
+          python3 /tmp/patch.py
+      - name: Commit and push
+        run: |
+          git config user.name "X1whey"
+          git config user.email "lopatyuk268@gmail.com"
+          git commit -am "Player: keep top bar inside side safe area"
+          git push
