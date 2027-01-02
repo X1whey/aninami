@@ -2,7 +2,6 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject private var settings: SettingsStore
-    @ObservedObject private var history = HistoryStore.shared
     @State private var releases: [Release] = []
     @State private var isLoading = true
     @State private var errorText: String?
@@ -23,9 +22,6 @@ struct HomeView: View {
             } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    if !history.entries.isEmpty {
-                        continueRow
-                    }
                     sortChips
                     if let errorText {
                         LoadStateView(message: errorText) { Task { await load() } }
@@ -85,40 +81,6 @@ struct HomeView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 4)
-        }
-    }
-
-    private var continueRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(text: "Продолжить просмотр")
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(history.entries.prefix(10)) { entry in
-                        NavigationLink(value: Release.placeholder(id: entry.releaseID, title: entry.title, image: entry.poster)) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ZStack(alignment: .bottom) {
-                                    PosterImage(url: entry.posterURL, cornerRadius: CGFloat(settings.cardCorner))
-                                        .frame(width: 120, height: 172)
-                                    Text("\(entry.position) серия")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .glassCapsule(tint: nil, interactive: false)
-                                        .padding(6)
-                                }
-                                Text(entry.title)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.9))
-                                    .lineLimit(2)
-                                    .frame(width: 120, alignment: .leading)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
         }
     }
 
