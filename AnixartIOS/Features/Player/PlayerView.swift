@@ -35,8 +35,6 @@ struct PlayerView: View {
     @State private var pendingSideTap: Task<Void, Never>?
     @State private var seekAccum = 0
 
-    // Свайп по экрану: перемотка как ползунком.
-
     // Конец серии: отсчёт до следующей и повтор последней.
     @State private var nextCountdown: Int?
     @State private var countdownTask: Task<Void, Never>?
@@ -70,7 +68,9 @@ struct PlayerView: View {
                 loadingOverlay
             }
             if engine.phase == .playing {
-                if engine.isBuffering {
+                if engine.isSeeking {
+                    seekingOverlay
+                } else if engine.isBuffering {
                     bufferingOverlay
                 }
                 controls
@@ -188,6 +188,18 @@ struct PlayerView: View {
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(softWhite.opacity(0.85))
         }
+    }
+
+    /// Во время перемотки закрываем старый кадр чёрным экраном с крутилкой.
+    private var seekingOverlay: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            ProgressView()
+                .tint(softWhite)
+                .scaleEffect(1.25)
+        }
+        .transition(.opacity)
+        .animation(.easeOut(duration: 0.12), value: engine.isSeeking)
     }
 
     private var bufferingOverlay: some View {
