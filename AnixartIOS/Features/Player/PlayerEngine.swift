@@ -307,19 +307,33 @@ final class PlayerEngine: NSObject, ObservableObject {
     private func launchSeek(to target: Double) {
         seekToken += 1
         let token = seekToken
+        let resume = isPlaying
+        // Пока идёт перемотка, картинка и звук старого места не идут.
+        if resume { player.pause() }
         player.currentItem?.cancelPendingSeeks()
         let time = CMTime(seconds: target, preferredTimescale: 600)
         player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.seekToken == token else { return }
-                self.seekTarget = nil
+                self.finishSeek(resume: resume)
             }
         }
         // Если система не прислала окончание перемотки, через секунду возвращаем обычный ход времени.
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 1_200_000_000)
             guard let self, self.seekToken == token, self.seekTarget != nil else { return }
-            self.seekTarget = nil
+            self.finishSeek(resume: resume)
+        }
+    }
+
+    private func finishSeek(resume: Bool) {
+        seekTarget = nil
+        if let d = player.currentItem?.duration {
+            let ds = CMTimeGetSeconds(d)
+            if ds.isFinite && ds > 0 { duration = ds }
+        }
+        if resume, phase == .playing {
+            player.playImmediately(atRate: speed)
         }
     }
 

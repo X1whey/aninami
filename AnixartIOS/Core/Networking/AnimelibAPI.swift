@@ -122,18 +122,31 @@ enum AnimelibAPI {
     }
 
     private static var episodeCache: [String: [ReleaseEpisode]] = [:]
+    private static var animeEpisodesCache: [Int: [ReleaseEpisode]] = [:]
     private static var streamCache: [String: (stream: PreparedStream, at: Date)] = [:]
 
     private static func cacheKey(_ title: String, _ original: String?) -> String {
         normalized(title) + "|" + normalized(original ?? "")
     }
 
+    private static func savedAnimeID(_ key: String) -> Int? {
+        let value = UserDefaults.standard.integer(forKey: "animelib.anime.\(key)")
+        return value > 0 ? value : nil
+    }
+
+    private static func saveAnimeID(_ key: String, _ id: Int) {
+        UserDefaults.standard.set(id, forKey: "animelib.anime.\(key)")
+    }
+
     /// Серии тайтла в виде обычных эпизодов Aninami: position = номер серии.
-    /// Ищет по русскому и оригинальному названию, перебирает кандидатов по похожести
-    /// и берёт первого, у кого реально есть серии. Результат кэшируется на время сессии.
+    /// Найденный тайтл Animelib запоминается навсегда, чтобы список открывался одним запросом.
     static func episodes(title: String, originalTitle: String? = nil) async throws -> [ReleaseEpisode] {
         let key = cacheKey(title, originalTitle)
         if let cached = episodeCache[key], !cached.isEmpty { return cached }
+        if let animeID = savedAnimeID(key), let eps = try? await listCached(animeID: animeID), !eps.isEmpty {
+            episodeCache[key] = eps
+            return eps
+        }
         var queries: [String] = []
         for q in [title, originalTitle ?? ""] {
             let t = q.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -141,43 +154,64 @@ enum AnimelibAPI {
         }
         var candidates: [(id: Int, score: Int)] = []
         var seen = Set<Int>()
-        for q in queries {
-            var comps = URLComponents(string: base + "/anime")!
-            comps.queryItems = [URLQueryItem(name: "q", value: q)]
-            guard let url = comps.url, let obj = try? await get(url, auth: false) else { continue }
-            let list = ((obj as? [String: Any])?["data"] as? [[String: Any]]) ?? []
-            let needle = normalized(q)
-            for item in list {
-                guard let id = item["id"] as? Int, !seen.contains(id) else { continue }
-                let names = [item["rus_name"], item["name"], item["eng_name"]]
-                    .compactMap { $0 as? String }.map(normalized).filter { !$0.isEmpty }
-                var score = 0
-                if names.contains(needle) {
-                    score = 100
-                } else if names.contains(where: { $0.hasPrefix(needle + " ") || $0.contains(needle) }) {
-                    score = 60
-                } else if names.contains(where: { needle.hasPrefix($0) || $0.hasPrefix(needle) }) {
-                    score = 35
-                } else {
-                    score = 10
+        // Оба названия ищем параллельно.
+        await withTaskGroup(of: (Int, Int)?.self) { group in
+            for q in queries {
+                group.addTask {
+                    var comps = URLComponents(string: base + "/anime")!
+                    comps.queryItems = [URLQueryItem(name: "q", value: q)]
+                    guard let url = comps.url, let obj = try? await get(url, auth: false) else { return nil }
+                    let list = ((obj as? [String: Any])?["data"] as? [[String: Any]]) ?? []
+                    let needle = normalized(q)
+                    var found: [(Int, Int)] = []
+                    var localSeen = Set<Int>()
+                    for item in list {
+                        guard let id = item["id"] as? Int, !localSeen.contains(id) else { continue }
+                        let names = [item["rus_name"], item["name"], item["eng_name"]]
+                            .compactMap { $0 as? String }.map(normalized).filter { !$0.isEmpty }
+                        var score = 0
+                        if names.contains(needle) {
+                            score = 100
+                        } else if names.contains(where: { $0.hasPrefix(needle + " ") || $0.contains(needle) }) {
+                            score = 60
+                        } else if names.contains(where: { needle.hasPrefix($0) || $0.hasPrefix(needle) }) {
+                            score = 35
+                        } else {
+                            score = 10
+                        }
+                        let raw = names.joined(separator: " ")
+                        if raw.contains("обзор") || raw.contains("рекап") || raw.contains("recap") || raw.contains("за минут") {
+                            score -= 45
+                        }
+                        if raw.contains("фильм") || raw.contains("movie") { score -= 10 }
+                        if let eps = item["episodes_count"] as? Int, eps == 0 { score -= 30 }
+                        localSeen.insert(id)
+                        found.append((id, score))
+                    }
+                    return found.max(by: { $0.1 < $1.1 })
                 }
-                let raw = names.joined(separator: " ")
-                if raw.contains("обзор") || raw.contains("рекап") || raw.contains("recap") || raw.contains("за минут") {
-                    score -= 45
-                }
-                if raw.contains("фильм") || raw.contains("movie") { score -= 10 }
-                if let eps = item["episodes_count"] as? Int, eps == 0 { score -= 30 }
-                seen.insert(id)
-                candidates.append((id, score))
+            }
+            for await item in group {
+                guard let item, !seen.contains(item.0) else { continue }
+                seen.insert(item.0)
+                candidates.append(item)
             }
         }
         for c in candidates.sorted(by: { $0.score > $1.score }) {
-            if let eps = try? await episodeList(animeID: c.id), !eps.isEmpty {
+            if let eps = try? await listCached(animeID: c.id), !eps.isEmpty {
+                saveAnimeID(key, c.id)
                 episodeCache[key] = eps
                 return eps
             }
         }
         throw AnimelibError.notFound
+    }
+
+    private static func listCached(animeID: Int) async throws -> [ReleaseEpisode] {
+        if let cached = animeEpisodesCache[animeID], !cached.isEmpty { return cached }
+        let eps = try await episodeList(animeID: animeID)
+        animeEpisodesCache[animeID] = eps
+        return eps
     }
 
     private static func episodeList(animeID: Int) async throws -> [ReleaseEpisode] {

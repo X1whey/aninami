@@ -262,7 +262,7 @@ struct PlayerEpisodesSheet: View {
                         onPick(ep.position)
                     } label: {
                         HStack(spacing: 12) {
-                            Text(ep.title.isEmpty ? "Серия \(ep.position)" : ep.title)
+                            Text(offlineEpisodeTitle(position: ep.position, name: ep.title))
                                 .font(.system(size: 15, weight: ep.position == current ? .semibold : .regular))
                                 .foregroundStyle(softWhite)
                                 .lineLimit(2)
