@@ -253,7 +253,6 @@ struct PlayerView: View {
                         .allowsHitTesting(false)
                     VStack(spacing: 0) {
                         topBar
-                            .padding(.horizontal, 10)
                             .padding(.top, ins.top + 6)
                         Spacer(minLength: 0)
                         bottomPanel
@@ -883,11 +882,11 @@ private struct PlayerTimeBar: View {
                                 .frame(width: bw, height: bh)
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             Text(timeText(previewAt))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .glassCapsule(tint: Color.black.opacity(0.45), interactive: false)
                                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .glassCapsule(tint: Color.black.opacity(0.45), interactive: false)
                         }
                         .padding(3)
                         .frame(width: bw)
