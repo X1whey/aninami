@@ -15,86 +15,77 @@ jobs:
           ref: main
       - name: Apply patch
         run: |
-          python3 - <<'PY'
-          p = 'AnixartIOS/Features/Player/PlayerSupport.swift'
-          s = open(p).read()
-          old = '''                Circle()
-                      .fill(Color.white)
-                      .frame(width: dragX == nil ? 16 : 22, height: dragX == nil ? 16 : 22)
-                      .shadow(radius: 2)
-                      .offset(x: min(max(0, w * ratio - 10), max(0, w - 20)))
-                  if let dx = dragX {
-                      Text(timeText(Double(dx / w) * maxValue))
-                          .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                          .foregroundStyle(Color(red: 0.894, green: 0.894, blue: 0.906))
-                          .padding(.horizontal, 8)
-                          .padding(.vertical, 4)
-                          .glassCapsule(tint: nil, interactive: false)
-                          .offset(x: min(max(0, dx - 24), max(0, w - 48)), y: -32)
-                  }'''
-          new = '''                Circle()
-                      .fill(Color.white)
-                      .frame(width: 16, height: 16)
-                      .shadow(radius: 2)
-                      .offset(x: min(max(0, w * ratio - 8), max(0, w - 16)))'''
-          assert old in s, 'support old not found'
-          s = s.replace(old, new)
-          open(p, 'w').write(s)
-
-          p = 'AnixartIOS/Features/Player/PlayerView.swift'
-          s = open(p).read()
-          old = '''                    if dragging, let image = previewImage {
-                          let bw: CGFloat = 156
-                          let bh: CGFloat = 88
-                          let x = min(max(0, CGFloat(shown / maxV) * w - bw / 2), max(0, w - bw))
-                          VStack(spacing: 3) {
-                              Image(uiImage: image)
-                                  .resizable()
-                                  .scaledToFill()
-                                  .frame(width: bw - 6, height: bh - 6)
-                                  .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                              Text(timeText(previewAt))
-                                  .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                                  .foregroundStyle(.white)
-                          }
-                          .padding(3)
-                          .frame(width: bw)
-                          .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                          .offset(x: x, y: -(bh + 14))
-                          .allowsHitTesting(false)
-                          .zIndex(2)
-                      }'''
-          new = '''                    if dragging, let image = previewImage {
-                          let bw: CGFloat = 156
-                          let bh: CGFloat = 88
-                          let x = min(max(0, CGFloat(shown / maxV) * w - bw / 2), max(0, w - bw))
-                          VStack(spacing: 4) {
-                              Image(uiImage: image)
-                                  .resizable()
-                                  .scaledToFill()
-                                  .frame(width: bw, height: bh)
-                                  .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                  .overlay(
-                                      RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                          .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                                  )
-                              Text(timeText(previewAt))
-                                  .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                                  .foregroundStyle(.white)
-                                  .padding(.horizontal, 10)
-                                  .padding(.vertical, 4)
-                                  .glassCapsule(tint: Color.black.opacity(0.45), interactive: false)
-                          }
-                          .padding(3)
-                          .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                          .offset(x: x, y: -(bh + 46))
-                          .allowsHitTesting(false)
-                          .zIndex(2)
-                      }'''
-          assert old in s, 'view old not found'
-          s = s.replace(old, new)
-          open(p, 'w').write(s)
-          PY
+          cat > /tmp/fix.b64 <<'B64'
+          ZGlmZiAtLWdpdCBhL0FuaXhhcnRJT1MvRmVhdHVyZXMvUGxheWVyL1BsYXllclN1cHBvcnQuc3dp
+          ZnQgYi9Bbml4YXJ0SU9TL0ZlYXR1cmVzL1BsYXllci9QbGF5ZXJTdXBwb3J0LnN3aWZ0CmluZGV4
+          IGNhNTQwNjkuLjMwNjcxYzMgMTAwNjQ0Ci0tLSBhL0FuaXhhcnRJT1MvRmVhdHVyZXMvUGxheWVy
+          L1BsYXllclN1cHBvcnQuc3dpZnQKKysrIGIvQW5peGFydElPUy9GZWF0dXJlcy9QbGF5ZXIvUGxh
+          eWVyU3VwcG9ydC5zd2lmdApAQCAtMTEyLDE4ICsxMTIsOSBAQCBzdHJ1Y3QgUGxheWVyU2xpZGVy
+          OiBWaWV3IHsKICAgICAgICAgICAgICAgICBDYXBzdWxlKCkuZmlsbChhY2NlbnQpLmZyYW1lKHdp
+          ZHRoOiB3ICogcmF0aW8sIGhlaWdodDogNSkKICAgICAgICAgICAgICAgICBDaXJjbGUoKQogICAg
+          ICAgICAgICAgICAgICAgICAuZmlsbChDb2xvci53aGl0ZSkKLSAgICAgICAgICAgICAgICAgICAg
+          LmZyYW1lKHdpZHRoOiBkcmFnWCA9PSBuaWwgPyAxNiA6IDIyLCBoZWlnaHQ6IGRyYWdYID09IG5p
+          bCA/IDE2IDogMjIpCisgICAgICAgICAgICAgICAgICAgIC5mcmFtZSh3aWR0aDogMTYsIGhlaWdo
+          dDogMTYpCiAgICAgICAgICAgICAgICAgICAgIC5zaGFkb3cocmFkaXVzOiAyKQotICAgICAgICAg
+          ICAgICAgICAgICAub2Zmc2V0KHg6IG1pbihtYXgoMCwgdyAqIHJhdGlvIC0gMTApLCBtYXgoMCwg
+          dyAtIDIwKSkpCi0gICAgICAgICAgICAgICAgaWYgbGV0IGR4ID0gZHJhZ1ggewotICAgICAgICAg
+          ICAgICAgICAgICBUZXh0KHRpbWVUZXh0KERvdWJsZShkeCAvIHcpICogbWF4VmFsdWUpKQotICAg
+          ICAgICAgICAgICAgICAgICAgICAgLmZvbnQoLnN5c3RlbShzaXplOiAxMSwgd2VpZ2h0OiAuc2Vt
+          aWJvbGQpLm1vbm9zcGFjZWREaWdpdCgpKQotICAgICAgICAgICAgICAgICAgICAgICAgLmZvcmVn
+          cm91bmRTdHlsZShDb2xvcihyZWQ6IDAuODk0LCBncmVlbjogMC44OTQsIGJsdWU6IDAuOTA2KSkK
+          LSAgICAgICAgICAgICAgICAgICAgICAgIC5wYWRkaW5nKC5ob3Jpem9udGFsLCA4KQotICAgICAg
+          ICAgICAgICAgICAgICAgICAgLnBhZGRpbmcoLnZlcnRpY2FsLCA0KQotICAgICAgICAgICAgICAg
+          ICAgICAgICAgLmdsYXNzQ2Fwc3VsZSh0aW50OiBuaWwsIGludGVyYWN0aXZlOiBmYWxzZSkKLSAg
+          ICAgICAgICAgICAgICAgICAgICAgIC5vZmZzZXQoeDogbWluKG1heCgwLCBkeCAtIDI0KSwgbWF4
+          KDAsIHcgLSA0OCkpLCB5OiAtMzIpCi0gICAgICAgICAgICAgICAgfQorICAgICAgICAgICAgICAg
+          ICAgICAub2Zmc2V0KHg6IG1pbihtYXgoMCwgdyAqIHJhdGlvIC0gOCksIG1heCgwLCB3IC0gMTYp
+          KSkKICAgICAgICAgICAgIH0KICAgICAgICAgICAgIC5mcmFtZShoZWlnaHQ6IDI4KQogICAgICAg
+          ICAgICAgLmNvbnRlbnRTaGFwZShSZWN0YW5nbGUoKSkKZGlmZiAtLWdpdCBhL0FuaXhhcnRJT1Mv
+          RmVhdHVyZXMvUGxheWVyL1BsYXllclZpZXcuc3dpZnQgYi9Bbml4YXJ0SU9TL0ZlYXR1cmVzL1Bs
+          YXllci9QbGF5ZXJWaWV3LnN3aWZ0CmluZGV4IDRhOTgyM2MuLjhhN2RlM2YgMTAwNjQ0Ci0tLSBh
+          L0FuaXhhcnRJT1MvRmVhdHVyZXMvUGxheWVyL1BsYXllclZpZXcuc3dpZnQKKysrIGIvQW5peGFy
+          dElPUy9GZWF0dXJlcy9QbGF5ZXIvUGxheWVyVmlldy5zd2lmdApAQCAtODc2LDIwICs4NzYsMjYg
+          QEAgcHJpdmF0ZSBzdHJ1Y3QgUGxheWVyVGltZUJhcjogVmlldyB7CiAgICAgICAgICAgICAgICAg
+          ICAgICAgICAgIGxldCBidzogQ0dGbG9hdCA9IDE1NgogICAgICAgICAgICAgICAgICAgICAgICAg
+          bGV0IGJoOiBDR0Zsb2F0ID0gODgKICAgICAgICAgICAgICAgICAgICAgICAgIGxldCB4ID0gbWlu
+          KG1heCgwLCBDR0Zsb2F0KHNob3duIC8gbWF4VikgKiB3IC0gYncgLyAyKSwgbWF4KDAsIHcgLSBi
+          dykpCi0gICAgICAgICAgICAgICAgICAgICAgICBWU3RhY2soc3BhY2luZzogMykgeworICAgICAg
+          ICAgICAgICAgICAgICAgICAgICAgIFZTdGFjayhzcGFjaW5nOiA0KSB7CiAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgIEltYWdlKHVpSW1hZ2U6IGltYWdlKQogICAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgIC5yZXNpemFibGUoKQogICAgICAgICAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgLnNjYWxlZFRvRmlsbCgpCi0gICAgICAgICAgICAgICAgICAgICAgICAgICAg
+          ICAgICAuZnJhbWUod2lkdGg6IGJ3IC0gNiwgaGVpZ2h0OiBiaCAtIDYpCi0gICAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgICAgLmNsaXBTaGFwZShSb3VuZGVkUmVjdGFuZ2xlKGNvcm5lclJh
+          ZGl1czogNywgc3R5bGU6IC5jb250aW51b3VzKSkKKyAgICAgICAgICAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgLmZyYW1lKHdpZHRoOiBidywgaGVpZ2h0OiBiaCkKKyAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgLmNsaXBTaGFwZShSb3VuZGVkUmVjdGFuZ2xlKGNvcm5lclJhZGl1
+          czogMTAsIHN0eWxlOiAuY29udGludW91cykpCisgICAgICAgICAgICAgICAgICAgICAgICAgICAg
+          ICAgICAub3ZlcmxheSgKKyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIFJv
+          dW5kZWRSZWN0YW5nbGUoY29ybmVyUmFkaXVzOiAxMCwgc3R5bGU6IC5jb250aW51b3VzKQor
+          ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC5zdHJva2VCb3JkZXIo
+          Q29sb3Iud2hpdGUub3BhY2l0eSgwLjE0KSwgbGluZVdpZHRoOiAxKQorICAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgICApCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgVGV4dCh0
+          aW1lVGV4dChwcmV2aWV3QXQpKQogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAu
+          Zm9udCguc3lzdGVtKHNpemU6IDExLCB3ZWlnaHQ6IC5zZW1pYm9sZCkubW9ub3NwYWNlZERp
+          Z2l0KCkpCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC5mb3JlZ3JvdW5kU3R5
+          bGUoLndoaXRlKQorICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAucGFkZGluZyguaG9y
+          aXpvbnRhbCwgMTApCisgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC5wYWRkaW5n
+          KC52ZXJ0aWNhbCwgNCkKKyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgLmdsYXNz
+          Q2Fwc3VsZSh0aW50OiBDb2xvci5ibGFjay5vcGFjaXR5KDAuNDUpLCBpbnRlcmFjdGl2ZTog
+          ZmFsc2UpCiAgICAgICAgICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgICAg
+          ICAgICAucGFkZGluZygzKQotICAgICAgICAgICAgICAgICAgICAgICAgLmZyYW1lKHdpZHRo
+          OiBidykKLSAgICAgICAgICAgICAgICAgICAgICAgIC5iYWNrZ3JvdW5kKENvbG9yLmJsYWNr
+          Lm9wYWNpdHkoMC43OCksIGluOiBSb3VuZGVkUmVjdGFuZ2xlKGNvcm5lclJhZGl1czogMTAs
+          IHN0eWxlOiAuY29udGludW91cykpCi0gICAgICAgICAgICAgICAgICAgICAgICAub2Zmc2V0
+          KHg6IHgsIHk6IC0oYmggKyAxNCkpCisgICAgICAgICAgICAgICAgICAgICAgICAuYmFja2dy
+          b3VuZChDb2xvci5ibGFjay5vcGFjaXR5KDAuMzUpLCBpbjogUm91bmRlZFJlY3RhbmdsZShj
+          b3JuZXJSYWRpdXM6IDEyLCBzdHlsZTogLmNvbnRpbnVvdXMpKQorICAgICAgICAgICAgICAg
+          ICAgICAgICAgLm9mZnNldCh4OiB4LCB5OiAtKGJoICsgNDYpKQogICAgICAgICAgICAgICAg
+          ICAgICAgICAgLmFsbG93c0hpdFRlc3RpbmcoZmFsc2UpCiAgICAgICAgICAgICAgICAgICAg
+          ICAgICAuelpkZXgoMikKICAgICAgICAgICAgICAgICAgICAgfQo=
+          B64
+          base64 -d /tmp/fix.b64 > /tmp/fix.patch
+          git apply --whitespace=nowarn /tmp/fix.patch
       - name: Commit and push
         run: |
           git config user.name "X1whey"
