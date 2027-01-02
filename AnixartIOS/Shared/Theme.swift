@@ -155,10 +155,18 @@ extension View {
             )
     }
 
+    @ViewBuilder
     func glassCapsule(tint: Color? = nil, interactive: Bool = true) -> some View {
-        self
-            .background(tint ?? Color.white.opacity(0.08), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+        if #available(iOS 26.0, *) {
+            let base = Glass.regular
+            let tinted = tint.map { base.tint($0) } ?? base
+            let glass = tinted.interactive(interactive)
+            self.glassEffect(glass, in: .capsule)
+        } else {
+            self
+                .background(tint ?? Color.white.opacity(0.08), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+        }
     }
 }
 
@@ -175,7 +183,7 @@ struct GlassIconButton: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
-                .glassSurface(cornerRadius: size / 2, interactive: true)
+                .glassCapsule(tint: nil, interactive: true)
         }
         .buttonStyle(.plain)
         .tint(settings.theme.accent)

@@ -336,7 +336,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         }
         // Если система не прислала окончание перемотки, через две секунды возвращаем обычный ход времени.
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard let self, self.seekToken == token, self.seekTarget != nil else { return }
             self.finishSeek(resume: resume)
         }
@@ -366,7 +366,7 @@ final class PlayerEngine: NSObject, ObservableObject {
             let g = AVAssetImageGenerator(asset: asset)
             g.appliesPreferredTrackTransform = true
             // Мягкий допуск: кадр берётся даже там, где рядом нет ключевого кадра.
-            let tol = CMTime(seconds: 2.0, preferredTimescale: 600)
+            let tol = CMTime(seconds: 0.5, preferredTimescale: 600)
             g.requestedTimeToleranceBefore = tol
             g.requestedTimeToleranceAfter = tol
             g.maximumSize = CGSize(width: 320, height: 180)
@@ -375,7 +375,6 @@ final class PlayerEngine: NSObject, ObservableObject {
             previewGeneratorAsset = asset
             gen = g
         }
-        gen.cancelAllCGImageGeneration()
         gen.generateCGImageAsynchronously(for: time) { cg, _, _ in
             let image = cg.map { UIImage(cgImage: $0) }
             DispatchQueue.main.async { completion(image) }

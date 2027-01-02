@@ -63,13 +63,24 @@ final class PiPController: NSObject, ObservableObject, AVPictureInPictureControl
     @Published private(set) var isSupported = AVPictureInPictureController.isPictureInPictureSupported()
     @Published private(set) var isActive = false
     private var controller: AVPictureInPictureController?
+    private weak var layer: AVPlayerLayer?
 
     func attach(layer: AVPlayerLayer) {
-        guard isSupported, controller == nil else { return }
+        guard isSupported else { return }
+        if controller != nil, self.layer === layer { return }
+        if let c = controller, c.isPictureInPictureActive { c.stopPictureInPicture() }
+        self.layer = layer
         if let c = AVPictureInPictureController(playerLayer: layer) {
             c.delegate = self
             controller = c
         }
+    }
+
+    func stop() {
+        if let c = controller, c.isPictureInPictureActive { c.stopPictureInPicture() }
+        controller = nil
+        layer = nil
+        isActive = false
     }
 
     func toggle() {
@@ -116,7 +127,7 @@ struct PlayerSlider: View {
                     .shadow(radius: 2)
                     .offset(x: min(max(0, w * ratio - 8), max(0, w - 16)))
             }
-            .frame(height: 28)
+            .frame(height: 44)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -132,7 +143,7 @@ struct PlayerSlider: View {
                     }
             )
         }
-        .frame(height: 28)
+        .frame(height: 44)
     }
 }
 

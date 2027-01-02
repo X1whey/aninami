@@ -32,7 +32,6 @@ struct PlayerView: View {
     @State private var sideTapZone = 0
     @State private var sideBoostUntil = Date.distantPast
     @State private var sideBoostZone = 0
-    @State private var pendingSideTap: Task<Void, Never>?
     @State private var seekAccum = 0
 
     // Конец серии: отсчёт до следующей и повтор последней.
@@ -45,6 +44,7 @@ struct PlayerView: View {
     @State private var bufferTask: Task<Void, Never>?
     @State private var episodeToast: String?
     @State private var toastTask: Task<Void, Never>?
+    @State private var hideTask: Task<Void, Never>?
 
     private let api = AnixartAPI()
     private let history = HistoryStore.shared
@@ -80,7 +80,7 @@ struct PlayerView: View {
         .persistentSystemOverlays(.hidden)
         .sensoryFeedback(.impact(weight: .light), trigger: haptic)
         .onChange(of: engine.phase) { _, newPhase in
-            if newPhase == .playing { OrientationLock.set(.landscapeRight) }
+            if newPhase == .playing { OrientationLock.set(.landscape) }
         }
         .onChange(of: engine.isBuffering) { _, buffering in
             bufferTask?.cancel()
@@ -95,19 +95,26 @@ struct PlayerView: View {
                 slowBuffering = false
             }
         }
+        .onChange(of: engine.showControls) { _, shown in
+            if shown { scheduleHide() } else { hideTask?.cancel() }
+        }
+        .onChange(of: engine.isPlaying) { _, playing in
+            if playing { scheduleHide() } else { hideTask?.cancel() }
+        }
         .task { await initialLoad() }
         .task { await trackProgress() }
         .onAppear {
             engine.onEnded = { Task { await handleEnded() } }
-            OrientationLock.set(.landscapeRight)
+            OrientationLock.set(.landscape)
         }
         .onDisappear {
             flashTask?.cancel()
             badgeTask?.cancel()
-            pendingSideTap?.cancel()
             countdownTask?.cancel()
             toastTask?.cancel()
             bufferTask?.cancel()
+            hideTask?.cancel()
+            pip.stop()
             saveProgress()
             sendWatchedIfNeeded()
             engine.reset()
@@ -182,11 +189,12 @@ struct PlayerView: View {
     }
 
     private var loadingOverlay: some View {
-        VStack(spacing: 12) {
-            ProgressView().tint(softWhite)
+        ZStack {
+            PlayerSpinnerBadge(softWhite: softWhite)
             Text("Загрузка видео…")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(softWhite.opacity(0.85))
+                .offset(y: 38)
         }
     }
 
@@ -194,29 +202,24 @@ struct PlayerView: View {
     private var seekingOverlay: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            ProgressView()
-                .tint(softWhite)
-                .scaleEffect(1.25)
+            PlayerSpinnerBadge(softWhite: softWhite)
         }
         .transition(.opacity)
         .animation(.easeOut(duration: 0.12), value: engine.isSeeking)
     }
 
     private var bufferingOverlay: some View {
-        VStack(spacing: 8) {
-            ProgressView()
-                .tint(softWhite)
-                .scaleEffect(1.25)
-                .frame(width: 64, height: 64)
-                .glassCapsule(tint: nil, interactive: false)
+        ZStack {
+            PlayerSpinnerBadge(softWhite: softWhite)
             if slowBuffering {
                 Text("Буферизация…")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(softWhite.opacity(0.85))
+                    .offset(y: 38)
                     .transition(.opacity)
             }
         }
-        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+        .transition(.opacity)
         .animation(.easeOut(duration: 0.2), value: engine.isBuffering)
         .animation(.easeOut(duration: 0.2), value: slowBuffering)
     }
@@ -258,8 +261,8 @@ struct PlayerView: View {
                             .padding(.trailing, 5)
                         Spacer(minLength: 0)
                         bottomPanel
-                            .padding(.leading, ins.leading + 12)
-                            .padding(.trailing, ins.trailing + 12)
+                            .padding(.leading, 5)
+                            .padding(.trailing, 5)
                     }
                     .frame(width: fullW, height: fullH)
                     .transition(.opacity)
@@ -276,11 +279,11 @@ struct PlayerView: View {
                 }
                 if let pauseBadge {
                     Image(systemName: pauseBadge)
-                        .font(.system(size: 24, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(softWhite)
-                        .frame(width: 64, height: 64)
+                        .frame(width: 44, height: 44)
                         .glassCapsule(tint: nil, interactive: false)
-                        .transition(.opacity.combined(with: .scale(scale: 0.82)))
+                        .transition(.opacity.combined(with: .scale(scale: 0.86)))
                         .allowsHitTesting(false)
                 }
                 if let n = nextCountdown {
@@ -334,7 +337,7 @@ struct PlayerView: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
                             .glassCapsule(tint: nil, interactive: false)
-                            .padding(.top, ins.top + 54)
+                            .padding(.top, ins.top + 58)
                         Spacer(minLength: 0)
                     }
                     .frame(width: fullW, height: fullH)
@@ -376,19 +379,23 @@ struct PlayerView: View {
             return
         }
         if sideTapZone == side && now.timeIntervalSince(sideTapTime) < 0.32 {
-            pendingSideTap?.cancel()
-            pendingSideTap = nil
             sideTapTime = now
             skipStep(side)
             return
         }
         sideTapZone = side
         sideTapTime = now
-        pendingSideTap?.cancel()
-        pendingSideTap = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 320_000_000)
+        haptic += 1
+        engine.toggleControls()
+    }
+
+    private func scheduleHide() {
+        hideTask?.cancel()
+        guard engine.showControls, engine.isPlaying else { return }
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard !Task.isCancelled else { return }
-            engine.toggleControls()
+            if engine.showControls, engine.isPlaying { engine.showControls = false }
         }
     }
 
@@ -405,6 +412,8 @@ struct PlayerView: View {
         flashTask?.cancel()
         let text = side < 0 ? "−\(seekAccum) с" : "+\(seekAccum) с"
         seekFlash = text
+        haptic += 1
+        scheduleHide()
         flashTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 700_000_000)
             guard !Task.isCancelled else { return }
@@ -418,6 +427,8 @@ struct PlayerView: View {
         let symbol = engine.isPlaying ? "pause.fill" : "play.fill"
         badgeTask?.cancel()
         pauseBadge = symbol
+        haptic += 1
+        scheduleHide()
         badgeTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard !Task.isCancelled else { return }
@@ -428,7 +439,7 @@ struct PlayerView: View {
     // MARK: - Верх
 
     private var topBar: some View {
-        HStack(alignment: .center, spacing: 4) {
+        HStack(alignment: .center, spacing: 6) {
             backButton
             VStack(alignment: .leading, spacing: 2) {
                 Text(route.release.title)
@@ -460,7 +471,6 @@ struct PlayerView: View {
                 .foregroundStyle(softWhite)
                 .frame(width: 44, height: 44)
                 .glassCapsule(tint: nil, interactive: true)
-                .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlayerPressStyle())
@@ -469,7 +479,10 @@ struct PlayerView: View {
     private var qualityButton: some View {
         Menu {
             ForEach(engine.qualities) { q in
-                Button { engine.pick(q) } label: {
+                Button {
+                    haptic += 1
+                    engine.pick(q)
+                } label: {
                     Text(q == engine.selectedQuality ? "\(q.label) ✓" : q.label)
                 }
             }
@@ -482,7 +495,6 @@ struct PlayerView: View {
                 .padding(.horizontal, 4)
                 .frame(width: 44, height: 44)
                 .glassCapsule(tint: nil, interactive: true)
-                .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
     }
@@ -491,18 +503,20 @@ struct PlayerView: View {
         Menu {
             Section("Скорость воспроизведения") {
                 ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { s in
-                    Button { engine.setSpeed(s) } label: {
+                    Button {
+                        haptic += 1
+                        engine.setSpeed(s)
+                    } label: {
                         Text(speedLabel(s) + (engine.speed == s ? " ✓" : ""))
                     }
                 }
             }
         } label: {
             Image(systemName: "slider.horizontal.3")
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(softWhite)
                 .frame(width: 44, height: 44)
                 .glassCapsule(tint: nil, interactive: true)
-                .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
     }
@@ -513,11 +527,10 @@ struct PlayerView: View {
             fillMode = fillMode.next
         } label: {
             Image(systemName: fillMode.icon)
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(softWhite)
                 .frame(width: 44, height: 44)
                 .glassCapsule(tint: nil, interactive: true)
-                .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlayerPressStyle())
@@ -529,11 +542,10 @@ struct PlayerView: View {
             pip.toggle()
         } label: {
             Image(systemName: pip.isActive ? "pip.exit" : "pip.enter")
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(softWhite)
                 .frame(width: 44, height: 44)
                 .glassCapsule(tint: nil, interactive: true)
-                .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlayerPressStyle())
@@ -552,7 +564,6 @@ struct PlayerView: View {
 
             HStack(spacing: 0) {
                 pauseButton
-                    .padding(.leading, -4)
                 Spacer(minLength: 0)
                 episodesPill
             }
@@ -569,9 +580,8 @@ struct PlayerView: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(softWhite)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
                 .glassCapsule(tint: nil, interactive: true)
-                .frame(width: 48, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlayerPressStyle())
@@ -586,7 +596,7 @@ struct PlayerView: View {
                 Image(systemName: "list.bullet")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(softWhite)
-                    .frame(width: 62, height: 40)
+                    .frame(width: 62, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PlayerPressStyle())
@@ -602,7 +612,7 @@ struct PlayerView: View {
                 Image(systemName: "forward.end.fill")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(hasNext ? softWhite : softWhite.opacity(0.3))
-                    .frame(width: 62, height: 40)
+                    .frame(width: 62, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PlayerPressStyle())
@@ -834,7 +844,7 @@ private struct PlayerTimeBar: View {
     @State private var dragValue: Double = 0
     @State private var previewImage: UIImage?
     @State private var previewAt: Double = 0
-    @State private var lastPreview: Double = -10
+    @State private var lastPreviewTime = Date.distantPast
     @State private var previewGate = PreviewGate()
 
     var body: some View {
@@ -842,7 +852,7 @@ private struct PlayerTimeBar: View {
             Text(timeText(dragging ? dragValue : progress.position))
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(softWhite)
-                .fixedSize()
+                .frame(width: 54, alignment: .leading)
             GeometryReader { geo in
                 let w = geo.size.width
                 let maxV = max(progress.duration, 1)
@@ -852,11 +862,14 @@ private struct PlayerTimeBar: View {
                     maxValue: maxV,
                     accent: softWhite,
                     onDragging: { v in
+                        let now = Date()
+                        let wasDragging = dragging
                         dragging = true
                         dragValue = v
                         previewAt = v
-                        guard abs(v - lastPreview) >= 0.4 else { return }
-                        lastPreview = v
+                        // Первый кадр сразу, дальше примерно раз в секунду.
+                        guard !wasDragging || now.timeIntervalSince(lastPreviewTime) >= 0.8 else { return }
+                        lastPreviewTime = now
                         previewGate.token += 1
                         let token = previewGate.token
                         onPreview(v) { image in
@@ -866,8 +879,7 @@ private struct PlayerTimeBar: View {
                     },
                     onEnd: { v in
                         dragging = false
-                        previewImage = nil
-                        lastPreview = -10
+                        lastPreviewTime = .distantPast
                         previewGate.token += 1
                         onSeek(v)
                     }
@@ -878,20 +890,21 @@ private struct PlayerTimeBar: View {
                     }
                 }
             }
-            .frame(height: 28)
+            .frame(height: 44)
             Text(timeText(progress.duration))
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(softWhite.opacity(0.75))
-                .fixedSize()
+                .frame(width: 54, alignment: .trailing)
         }
     }
 
     /// Плашка превью: не участвует в раскладке полосы, поэтому ползунок стоит на месте.
     @ViewBuilder
     private func previewBubble(width w: CGFloat, shown: Double, maxValue maxV: Double) -> some View {
-        let bw: CGFloat = 156
-        let bh: CGFloat = 88
-        let x = min(max(0, CGFloat(shown / maxV) * w - bw / 2), max(0, w - bw))
+        let iw: CGFloat = 156
+        let ih: CGFloat = 88
+        let cw: CGFloat = iw + 8
+        let x = min(max(0, CGFloat(shown / maxV) * w - cw / 2), max(0, w - cw))
         VStack(spacing: 3) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -900,13 +913,13 @@ private struct PlayerTimeBar: View {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: bw, height: bh)
+                        .frame(width: iw, height: ih)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 } else {
                     ProgressView().tint(.white.opacity(0.8))
                 }
             }
-            .frame(width: bw, height: bh)
+            .frame(width: iw, height: ih)
             Text(timeText(previewAt))
                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.white)
@@ -914,11 +927,23 @@ private struct PlayerTimeBar: View {
                 .padding(.vertical, 4)
                 .glassCapsule(tint: Color.black.opacity(0.45), interactive: false)
         }
-        .padding(3)
-        .frame(width: bw)
+        .padding(4)
+        .frame(width: cw)
         .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .offset(x: x, y: -(bh + 46))
+        .offset(x: x, y: -(ih + 44))
         .allowsHitTesting(false)
+    }
+}
+
+/// Одинаковый кружок-индикатор для загрузки, перемотки и буферизации.
+struct PlayerSpinnerBadge: View {
+    let softWhite: Color
+
+    var body: some View {
+        ProgressView()
+            .tint(softWhite)
+            .frame(width: 44, height: 44)
+            .glassCapsule(tint: nil, interactive: false)
     }
 }
 
