@@ -15,8 +15,86 @@ jobs:
           ref: main
       - name: Apply patch
         run: |
-          printf '%s' 'ZGlmZiAtLWdpdCBhL0FuaXhhcnRJT1MvRmVhdHVyZXMvUGxheWVyL1BsYXllclN1cHBvcnQuc3dpZnQgYi9Bbml4YXJ0SU9TL0ZlYXR1cmVzL1BsYXllci9QbGF5ZXJTdXBwb3J0LnN3aWZ0CmluZGV4IGNhNTQwNjkuLjMwNjcxYzMgMTAwNjQ0Ci0tLSBhL0FuaXhhcnRJT1MvRmVhdHVyZXMvUGxheWVyL1BsYXllclN1cHBvcnQuc3dpZnQKKysrIGIvQW5peGFydElPUy9GZWF0dXJlcy9QbGF5ZXIvUGxheWVyU3VwcG9ydC5zd2lmdApAQCAtMTEyLDE4ICsxMTIsOSBAQCBzdHJ1Y3QgUGxheWVyU2xpZGVyOiBWaWV3IHsKICAgICAgICAgICAgICAgICBDYXBzdWxlKCkuZmlsbChhY2NlbnQpLmZyYW1lKHdpZHRoOiB3ICogcmF0aW8sIGhlaWdodDogNSkKICAgICAgICAgICAgICAgICBDaXJjbGUoKQogICAgICAgICAgICAgICAgICAgICAuZmlsbChDb2xvci53aGl0ZSkKLSAgICAgICAgICAgICAgICAgICAgLmZyYW1lKHdpZHRoOiBkcmFnWCA9PSBuaWwgPyAxNiA6IDIyLCBoZWlnaHQ6IGRyYWdYID09IG5pbCA/IDE2IDogMjIpCisgICAgICAgICAgICAgICAgICAgIC5mcmFtZSh3aWR0aDogMTYsIGhlaWdodDogMTYpCiAgICAgICAgICAgICAgICAgICAgIC5zaGFkb3cocmFkaXVzOiAyKQotICAgICAgICAgICAgICAgICAgICAub2Zmc2V0KHg6IG1pbihtYXgoMCwgdyAqIHJhdGlvIC0gMTApLCBtYXgoMCwgdyAtIDIwKSkpCi0gICAgICAgICAgICAgICAgaWYgbGV0IGR4ID0gZHJhZ1ggewotICAgICAgICAgICAgICAgICAgICBUZXh0KHRpbWVUZXh0KERvdWJsZShkeCAvIHcpICogbWF4VmFsdWUpKQotICAgICAgICAgICAgICAgICAgICAgICAgLmZvbnQoLnN5c3RlbShzaXplOiAxMSwgd2VpZ2h0OiAuc2VtaWJvbGQpLm1vbm9zcGFjZWREaWdpdCgpKQotICAgICAgICAgICAgICAgICAgICAgICAgLmZvcmVncm91bmRTdHlsZShDb2xvcihyZWQ6IDAuODk0LCBncmVlbjogMC44OTQsIGJsdWU6IDAuOTA2KSkKLSAgICAgICAgICAgICAgICAgICAgICAgIC5wYWRkaW5nKC5ob3Jpem9udGFsLCA4KQotICAgICAgICAgICAgICAgICAgICAgICAgLnBhZGRpbmcoLnZlcnRpY2FsLCA0KQotICAgICAgICAgICAgICAgICAgICAgICAgLmdsYXNzQ2Fwc3VsZSh0aW50OiBuaWwsIGludGVyYWN0aXZlOiBmYWxzZSkKLSAgICAgICAgICAgICAgICAgICAgICAgIC5vZmZzZXQoeDogbWluKG1heCgwLCBkeCAtIDI0KSwgbWF4KDAsIHcgLSA0OCkpLCB5OiAtMzIpCi0gICAgICAgICAgICAgICAgfQorICAgICAgICAgICAgICAgICAgICAub2Zmc2V0KHg6IG1pbihtYXgoMCwgdyAqIHJhdGlvIC0gOCksIG1heCgwLCB3IC0gMTYpKSkKICAgICAgICAgICAgIH0KICAgICAgICAgICAgIC5mcmFtZShoZWlnaHQ6IDI4KQogICAgICAgICAgICAgLmNvbnRlbnRTaGFwZShSZWN0YW5nbGUoKSkKZGlmZiAtLWdpdCBhL0FuaXhhcnRJT1MvRmVhdHVyZXMvUGxheWVyL1BsYXllclZpZXcuc3dpZnQgYi9Bbml4YXJ0SU9TL0ZlYXR1cmVzL1BsYXllci9QbGF5ZXJWaWV3LnN3aWZ0CmluZGV4IDRhOTgyM2MuLjhhN2RlM2YgMTAwNjQ0Ci0tLSBhL0FuaXhhcnRJT1MvRmVhdHVyZXMvUGxheWVyL1BsYXllclZpZXcuc3dpZnQKKysrIGIvQW5peGFydElPUy9GZWF0dXJlcy9QbGF5ZXIvUGxheWVyVmlldy5zd2lmdApAQCAtODc2LDIwICs4NzYsMjYgQEAgcHJpdmF0ZSBzdHJ1Y3QgUGxheWVyVGltZUJhcjogVmlldyB7CiAgICAgICAgICAgICAgICAgICAgICAgICBsZXQgYnc6IENHRmxvYXQgPSAxNTYKICAgICAgICAgICAgICAgICAgICAgICAgIGxldCBiaDogQ0dGbG9hdCA9IDg4CiAgICAgICAgICAgICAgICAgICAgICAgICBsZXQgeCA9IG1pbihtYXgoMCwgQ0dGbG9hdChzaG93biAvIG1heFYpICogdyAtIGJ3IC8gMiksIG1heCgwLCB3IC0gYncpKQotICAgICAgICAgICAgICAgICAgICAgICAgVlN0YWNrKHNwYWNpbmc6IDMpIHsKKyAgICAgICAgICAgICAgICAgICAgICAgIFZTdGFjayhzcGFjaW5nOiA0KSB7CiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgSW1hZ2UodWlJbWFnZTogaW1hZ2UpCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC5yZXNpemFibGUoKQogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAuc2NhbGVkVG9GaWxsKCkKLSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgLmZyYW1lKHdpZHRoOiBidyAtIDYsIGhlaWdodDogYmggLSA2KQotICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAuY2xpcFNoYXBlKFJvdW5kZWRSZWN0YW5nbGUoY29ybmVyUmFkaXVzOiA3LCBzdHlsZTogLmNvbnRpbnVvdXMpKQorICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAuZnJhbWUod2lkdGg6IGJ3LCBoZWlnaHQ6IGJoKQorICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAuY2xpcFNoYXBlKFJvdW5kZWRSZWN0YW5nbGUoY29ybmVyUmFkaXVzOiAxMCwgc3R5bGU6IC5jb250aW51b3VzKSkKKyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgLm92ZXJsYXkoCisgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBSb3VuZGVkUmVjdGFuZ2xlKGNvcm5lclJhZGl1czogMTAsIHN0eWxlOiAuY29udGludW91cykKKyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAuc3Ryb2tlQm9yZGVyKENvbG9yLndoaXRlLm9wYWNpdHkoMC4xNCksIGxpbmVXaWR0aDogMSkKKyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgKQogICAgICAgICAgICAgICAgICAgICAgICAgICAgIFRleHQodGltZVRleHQocHJldmlld0F0KSkKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgLmZvbnQoLnN5c3RlbShzaXplOiAxMSwgd2VpZ2h0OiAuc2VtaWJvbGQpLm1vbm9zcGFjZWREaWdpdCgpKQogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAuZm9yZWdyb3VuZFN0eWxlKC53aGl0ZSkKKyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgLnBhZGRpbmcoLmhvcml6b250YWwsIDEwKQorICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAucGFkZGluZyh2ZXJ0aWNhbDogNCkKKyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgLmdsYXNzQ2Fwc3VsZSh0aW50OiBDb2xvci5ibGFjay5vcGFjaXR5KDAuNDUpLCBpbnRlcmFjdGl2ZTogZmFsc2UpCiAgICAgICAgICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgICAgICAgICAucGFkZGluZygzKQotICAgICAgICAgICAgICAgICAgICAgICAgLmZyYW1lKHdpZHRoOiBidykKLSAgICAgICAgICAgICAgICAgICAgICAgIC5iYWNrZ3JvdW5kKENvbG9yLmJsYWNrLm9wYWNpdHkoMC43OCksIGluOiBSb3VuZGVkUmVjdGFuZ2xlKGNvcm5lclJhZGl1czogMTAsIHN0eWxlOiAuY29udGludW91cykpCi0gICAgICAgICAgICAgICAgICAgICAgICAub2Zmc2V0KHg6IHgsIHk6IC0oYmggKyAxNCkpCisgICAgICAgICAgICAgICAgICAgICAgICAuYmFja2dyb3VuZChDb2xvci5ibGFjay5vcGFjaXR5KDAuMzUpLCBpbjogUm91bmRlZFJlY3RhbmdsZShjb3JuZXJSYWRpdXM6IDEyLCBzdHlsZTogLmNvbnRpbnVvdXMpKQorICAgICAgICAgICAgICAgICAgICAgICAgLm9mZnNldCh4OiB4LCB5OiAtKGJoICsgNDYpKQogICAgICAgICAgICAgICAgICAgICAgICAgLmFsbG93c0hpdFRlc3RpbmcoZmFsc2UpCiAgICAgICAgICAgICAgICAgICAgICAgICAuelpkZXgoMikKICAgICAgICAgICAgICAgICAgICAgfQo=' | base64 -d > /tmp/fix.patch
-          git apply --whitespace=nowarn /tmp/fix.patch
+          python3 - <<'PY'
+          p = 'AnixartIOS/Features/Player/PlayerSupport.swift'
+          s = open(p).read()
+          old = '''                Circle()
+                      .fill(Color.white)
+                      .frame(width: dragX == nil ? 16 : 22, height: dragX == nil ? 16 : 22)
+                      .shadow(radius: 2)
+                      .offset(x: min(max(0, w * ratio - 10), max(0, w - 20)))
+                  if let dx = dragX {
+                      Text(timeText(Double(dx / w) * maxValue))
+                          .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                          .foregroundStyle(Color(red: 0.894, green: 0.894, blue: 0.906))
+                          .padding(.horizontal, 8)
+                          .padding(.vertical, 4)
+                          .glassCapsule(tint: nil, interactive: false)
+                          .offset(x: min(max(0, dx - 24), max(0, w - 48)), y: -32)
+                  }'''
+          new = '''                Circle()
+                      .fill(Color.white)
+                      .frame(width: 16, height: 16)
+                      .shadow(radius: 2)
+                      .offset(x: min(max(0, w * ratio - 8), max(0, w - 16)))'''
+          assert old in s, 'support old not found'
+          s = s.replace(old, new)
+          open(p, 'w').write(s)
+
+          p = 'AnixartIOS/Features/Player/PlayerView.swift'
+          s = open(p).read()
+          old = '''                    if dragging, let image = previewImage {
+                          let bw: CGFloat = 156
+                          let bh: CGFloat = 88
+                          let x = min(max(0, CGFloat(shown / maxV) * w - bw / 2), max(0, w - bw))
+                          VStack(spacing: 3) {
+                              Image(uiImage: image)
+                                  .resizable()
+                                  .scaledToFill()
+                                  .frame(width: bw - 6, height: bh - 6)
+                                  .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                              Text(timeText(previewAt))
+                                  .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                  .foregroundStyle(.white)
+                          }
+                          .padding(3)
+                          .frame(width: bw)
+                          .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                          .offset(x: x, y: -(bh + 14))
+                          .allowsHitTesting(false)
+                          .zIndex(2)
+                      }'''
+          new = '''                    if dragging, let image = previewImage {
+                          let bw: CGFloat = 156
+                          let bh: CGFloat = 88
+                          let x = min(max(0, CGFloat(shown / maxV) * w - bw / 2), max(0, w - bw))
+                          VStack(spacing: 4) {
+                              Image(uiImage: image)
+                                  .resizable()
+                                  .scaledToFill()
+                                  .frame(width: bw, height: bh)
+                                  .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                  .overlay(
+                                      RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                          .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                                  )
+                              Text(timeText(previewAt))
+                                  .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                  .foregroundStyle(.white)
+                                  .padding(.horizontal, 10)
+                                  .padding(.vertical, 4)
+                                  .glassCapsule(tint: Color.black.opacity(0.45), interactive: false)
+                          }
+                          .padding(3)
+                          .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                          .offset(x: x, y: -(bh + 46))
+                          .allowsHitTesting(false)
+                          .zIndex(2)
+                      }'''
+          assert old in s, 'view old not found'
+          s = s.replace(old, new)
+          open(p, 'w').write(s)
+          PY
       - name: Commit and push
         run: |
           git config user.name "X1whey"
