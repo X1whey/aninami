@@ -35,6 +35,8 @@ struct PlayerView: View {
     @State private var pendingSideTap: Task<Void, Never>?
     @State private var seekAccum = 0
 
+    // Свайп по экрану: перемотка как ползунком.
+
     // Конец серии: отсчёт до следующей и повтор последней.
     @State private var nextCountdown: Int?
     @State private var countdownTask: Task<Void, Never>?
@@ -598,7 +600,10 @@ struct PlayerView: View {
     // MARK: - Серии и подписи
 
     private var episodeTitle: String {
-        episodes.first { $0.position == position }?.title ?? "Серия \(position)"
+        if let ep = episodes.first(where: { $0.position == position }) {
+            return offlineEpisodeTitle(position: ep.position, name: ep.name)
+        }
+        return "Серия \(position)"
     }
 
     private var orderedPositions: [Int] {
@@ -649,6 +654,7 @@ struct PlayerView: View {
                     engine.fail("Animelib не вернул серию.")
                     return
                 }
+                prefetchNextStream()
                 await engine.load(animelibEpisodeID: epID, startAt: saved > 5 ? saved : 0, preferredTeam: type.name)
                 guard key == loadingKey else { return }
                 showEpisodeToast(episodeTitle)
@@ -667,6 +673,17 @@ struct PlayerView: View {
         } catch {
             guard key == loadingKey else { return }
             engine.fail(error.localizedDescription)
+        }
+    }
+
+    /// Заранее готовит ссылку следующей серии, чтобы она запускалась сразу.
+    private func prefetchNextStream() {
+        guard let nextPos = nextPosition,
+              let raw = episodes.first(where: { $0.position == nextPos })?.url,
+              let nextID = Int(raw.components(separatedBy: "/").last ?? "") else { return }
+        let team = type.name
+        Task.detached(priority: .utility) {
+            _ = try? await AnimelibAPI.stream(episodeID: nextID, preferredTeam: team)
         }
     }
 

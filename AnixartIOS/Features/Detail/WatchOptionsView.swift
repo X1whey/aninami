@@ -471,7 +471,7 @@ struct WatchEpisodesView: View {
                     episodeTapped(episode)
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(episode.title)
+                        Text(offlineEpisodeTitle(position: episode.position, name: episode.name))
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.white.opacity(watched ? 0.55 : 1))
                             .lineLimit(1)
@@ -638,10 +638,15 @@ struct WatchEpisodesView: View {
         do {
             let stream = try await AnimelibAPI.stream(episodeID: id, preferredTeam: type.name)
             loadingQualities = false
-            let heights = Array(Set(stream.qualities
+            var heights = Array(Set(stream.qualities
                 .filter { !$0.url.absoluteString.lowercased().contains(".m3u8") }
                 .map { $0.height }))
-                .sorted(by: >)
+            // 1080p всегда первым и по умолчанию, остальные — по убыванию.
+            heights.sort { a, b in
+                if a == 1080 { return b != 1080 }
+                if b == 1080 { return false }
+                return a > b
+            }
             if heights.isEmpty {
                 showToast("У этой серии нет доступного качества.")
                 return
